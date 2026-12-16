@@ -77,6 +77,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun onSearchStatus(status: String) {
+            runOnUiThread {
+                if (status == "NO_INPUT") {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "사이트 검색창을 찾지 못했습니다. 상단 돋보기 아이콘을 직접 눌러주세요.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,7 +147,7 @@ class MainActivity : AppCompatActivity() {
         (menuButtons + btnSearch + btnFullscreen).forEach { it.onFocusChangeListener = focusListener }
 
         btnHome.setOnClickListener {
-            closeSearchBar()
+            closeSearchBar(resetSiteHeader = true)
             highlightTab(btnHome)
             btnFullscreen.visibility = View.GONE
             pendingCategory = null
@@ -153,7 +166,7 @@ class MainActivity : AppCompatActivity() {
 
         categoryMap.forEach { (button, label) ->
             button.setOnClickListener {
-                closeSearchBar()
+                closeSearchBar(resetSiteHeader = true)
                 highlightTab(button)
                 btnFullscreen.visibility = View.GONE
                 selectSpaCategory(label)
@@ -162,7 +175,7 @@ class MainActivity : AppCompatActivity() {
 
         btnSearch.setOnClickListener {
             if (searchBar.visibility == View.VISIBLE) {
-                closeSearchBar()
+                closeSearchBar(resetSiteHeader = false)
             } else {
                 openSearchBar()
             }
@@ -186,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnCloseSearch.setOnClickListener {
-            closeSearchBar()
+            closeSearchBar(resetSiteHeader = true)
         }
 
         etSearch.setOnEditorActionListener { _, actionId, event ->
@@ -203,42 +216,85 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openSearchBar() {
+        // 검색창을 열 때마다 이전 입력 문자를 완전히 초기화
+        etSearch.setText("")
         searchBar.visibility = View.VISIBLE
         etSearch.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
 
-        // 사이트 내 검색 입력창도 미리 열어두어 즉시 입력 가능하도록 준비
+        // 사이트 상단 검색 영역을 잠금 해제하고 돋보기 버튼을 미리 열어둠
         val preOpenJs = """
             (function() {
                 window._gtvSearchMode = true;
-                var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
-                if (!header) return;
-                header.removeAttribute('data-gtv-hidden');
-                header.style.removeProperty('display');
-                header.style.removeProperty('visibility');
-                header.style.removeProperty('height');
-                header.style.removeProperty('max-height');
-                var hiddenChildren = header.querySelectorAll('[data-gtv-hidden="1"]');
-                for (var i = 0; i < hiddenChildren.length; i++) {
-                    hiddenChildren[i].removeAttribute('data-gtv-hidden');
-                    hiddenChildren[i].style.removeProperty('display');
+
+                function revealAll(root) {
+                    if (!root || root === document.body || root === document.documentElement) return;
+                    root.removeAttribute('data-gtv-hidden');
+                    root.style.removeProperty('display');
+                    root.style.removeProperty('visibility');
+                    root.style.removeProperty('height');
+                    root.style.removeProperty('max-height');
+                    var hidden = root.querySelectorAll('[data-gtv-hidden="1"]');
+                    for (var i = 0; i < hidden.length; i++) {
+                        hidden[i].removeAttribute('data-gtv-hidden');
+                        hidden[i].style.removeProperty('display');
+                        hidden[i].style.removeProperty('visibility');
+                        hidden[i].style.removeProperty('height');
+                        hidden[i].style.removeProperty('max-height');
+                    }
                 }
-                if (!header.querySelector('input')) {
-                    var svgs = header.querySelectorAll('svg, button, a');
+
+                var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
+                if (header) {
+                    revealAll(header);
+                }
+
+                // 상단(top <= 120)에 숨겨진 바가 더 있다면 모두 복원
+                var allBars = document.querySelectorAll('header, nav, div');
+                for (var b = 0; b < allBars.length; b++) {
+                    var el = allBars[b];
+                    if (el.getAttribute('data-gtv-hidden') === '1') {
+                        var t = (el.innerText || '').replace(/\s+/g, '').toLowerCase();
+                        if (t.indexOf('대표이사') === -1 && t.indexOf('사업자') === -1 && t.indexOf('스포츠분석') === -1) {
+                            if (el.offsetTop <= 120) {
+                                revealAll(el);
+                            }
+                        }
+                    }
+                }
+
+                // 아직 input이 안 열려 있으면 상단 우측 돋보기 아이콘(img, svg, i, button, a) 클릭
+                if (!document.querySelector('input:not([type="hidden"])')) {
+                    var candidates = document.querySelectorAll('header button, header a, header svg, header img, header i, [data-gtv-site-header="1"] button, [data-gtv-site-header="1"] a, [data-gtv-site-header="1"] svg, [data-gtv-site-header="1"] img, [data-gtv-site-header="1"] i');
                     var best = null;
                     var maxLeft = -1;
-                    for (var k = 0; k < svgs.length; k++) {
-                        var r = svgs[k].getBoundingClientRect();
-                        if (r.width >= 12 && r.width <= 65 && r.height >= 12 && r.height <= 65 && r.left > maxLeft) {
+                    for (var k = 0; k < candidates.length; k++) {
+                        var c = candidates[k];
+                        var cls = (c.className || '').toString().toLowerCase();
+                        var alt = (c.getAttribute('alt') || '').toLowerCase();
+                        var src = (c.getAttribute('src') || '').toLowerCase();
+                        var aria = (c.getAttribute('aria-label') || '').toLowerCase();
+                        if (cls.indexOf('search') !== -1 || alt.indexOf('search') !== -1 || alt.indexOf('검색') !== -1 ||
+                            src.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
+                            best = c;
+                            break;
+                        }
+                        var r = c.getBoundingClientRect();
+                        if (r.width >= 10 && r.width <= 70 && r.height >= 10 && r.height <= 70 && r.left > maxLeft) {
                             maxLeft = r.left;
-                            best = svgs[k];
+                            best = c;
                         }
                     }
                     if (best) {
-                        var clickEl = best.closest('button, a, div, span') || best;
-                        if (clickEl === header) clickEl = best;
-                        clickEl.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
+                        var clickTarget = best.closest('button, a, [role="button"]') || best;
+                        if (clickTarget.tagName && clickTarget.tagName.toLowerCase() === 'path' && clickTarget.parentElement) {
+                            clickTarget = clickTarget.parentElement;
+                        }
+                        try { clickTarget.click(); } catch (e) {}
+                        try {
+                            clickTarget.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
+                        } catch (e) {}
                     }
                 }
             })();
@@ -246,11 +302,13 @@ class MainActivity : AppCompatActivity() {
         webView.evaluateJavascript(preOpenJs, null)
     }
 
-    private fun closeSearchBar() {
+    private fun closeSearchBar(resetSiteHeader: Boolean) {
         searchBar.visibility = View.GONE
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
-        webView.evaluateJavascript("window._gtvSearchMode = false;", null)
+        if (resetSiteHeader) {
+            webView.evaluateJavascript("window._gtvSearchMode = false;", null)
+        }
     }
 
     private fun isChosungOnly(text: String): Boolean {
@@ -302,11 +360,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                function triggerVueClick(el) {
+                function safeClick(el) {
                     if (!el) return;
                     var target = el.closest('button, a, [role="button"]') || el;
-                    if (target.tagName && (target.tagName.toLowerCase() === 'path' || target.tagName.toLowerCase() === 'svg')) {
-                        if (target.parentElement) target = target.parentElement;
+                    if (target.tagName && target.tagName.toLowerCase() === 'path' && target.parentElement) {
+                        target = target.parentElement;
                     }
                     try { target.click(); } catch (e) {}
                     try {
@@ -314,36 +372,44 @@ class MainActivity : AppCompatActivity() {
                     } catch (e) {}
                 }
 
-                // 1. 숨겨진 상단 헤더를 복원하고 돋보기 아이콘 클릭
+                // 1. 숨겨진 상단 바 전체 복원 후 돋보기 아이콘 클릭
                 var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
                 if (header) {
                     unhideTree(header);
-                    if (!header.querySelector('input')) {
-                        var candidates = header.querySelectorAll('button, a, svg, i, span, div');
-                        var searchBtn = null;
-                        var maxLeft = -1;
-                        for (var k = 0; k < candidates.length; k++) {
-                            var el = candidates[k];
-                            if (el === header) continue;
-                            var cls = (el.className || '').toString().toLowerCase();
-                            var aria = (el.getAttribute('aria-label') || '').toLowerCase();
-                            if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
-                                searchBtn = el;
-                                break;
-                            }
-                            var r = el.getBoundingClientRect();
-                            if (r.width >= 12 && r.width <= 65 && r.height >= 12 && r.height <= 65 && r.left > maxLeft) {
-                                maxLeft = r.left;
-                                searchBtn = el;
-                            }
+                }
+
+                if (!document.querySelector('input:not([type="hidden"])')) {
+                    var scope = header || document.body;
+                    var icons = scope.querySelectorAll('button, a, svg, img, i, span, div');
+                    var searchBtn = null;
+                    var maxLeft = -1;
+                    for (var k = 0; k < icons.length; k++) {
+                        var el = icons[k];
+                        if (el === header) continue;
+                        var r = el.getBoundingClientRect();
+                        if (r.top > 130 || r.width < 10 || r.width > 75 || r.height < 10 || r.height > 75) continue;
+
+                        var cls = (el.className || '').toString().toLowerCase();
+                        var alt = (el.getAttribute('alt') || '').toLowerCase();
+                        var src = (el.getAttribute('src') || '').toLowerCase();
+                        var aria = (el.getAttribute('aria-label') || '').toLowerCase();
+
+                        if (cls.indexOf('search') !== -1 || alt.indexOf('search') !== -1 || alt.indexOf('검색') !== -1 ||
+                            src.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
+                            searchBtn = el;
+                            break;
                         }
-                        if (searchBtn) {
-                            triggerVueClick(searchBtn);
+                        if (r.left > maxLeft) {
+                            maxLeft = r.left;
+                            searchBtn = el;
                         }
+                    }
+                    if (searchBtn) {
+                        safeClick(searchBtn);
                     }
                 }
 
-                // 2. Vue 검색 입력창에 검색어 주입 및 우측 검색 실행 버튼만 정확히 클릭
+                // 2. Vue 검색 입력창 탐색 및 검색어 주입/제출 (최대 8회 확인)
                 function submitToVueInput(attempt) {
                     var inputs = document.querySelectorAll('input');
                     var targetInput = null;
@@ -359,8 +425,10 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (!targetInput) {
-                        if (attempt < 6) {
-                            setTimeout(function() { submitToVueInput(attempt + 1); }, 180);
+                        if (attempt < 8) {
+                            setTimeout(function() { submitToVueInput(attempt + 1); }, 160);
+                        } else if (window.GoldTvBridge && window.GoldTvBridge.onSearchStatus) {
+                            window.GoldTvBridge.onSearchStatus("NO_INPUT");
                         }
                         return;
                     }
@@ -392,26 +460,29 @@ class MainActivity : AppCompatActivity() {
                         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                     }
 
-                    // 입력창 우측의 검색 실행 버튼만 선별 클릭 (좌측 뒤로가기 및 닫기 X 버튼 제외)
+                    // 입력창 우측의 검색 실행 아이콘/버튼만 클릭 (닫기/초기화 X 버튼 제외)
                     var inputRect = targetInput.getBoundingClientRect();
                     var wrap = targetInput.parentElement;
                     var submitTarget = null;
                     var rightmostX = -1;
 
                     for (var up = 0; up < 3 && wrap && wrap !== document.body; up++) {
-                        var btns = wrap.querySelectorAll('button, a, svg, i, span');
+                        var btns = wrap.querySelectorAll('button, a, svg, img, i, span');
                         for (var s = 0; s < btns.length; s++) {
                             var b = btns[s];
                             if (b === targetInput || b.contains(targetInput)) continue;
                             var bCls = (b.className || '').toString().toLowerCase();
                             var bAria = (b.getAttribute('aria-label') || '').toLowerCase();
+                            var bAlt = (b.getAttribute('alt') || '').toLowerCase();
                             if (bCls.indexOf('close') !== -1 || bCls.indexOf('clear') !== -1 || bCls.indexOf('back') !== -1 ||
-                                bAria.indexOf('close') !== -1 || bAria.indexOf('clear') !== -1) {
+                                bAria.indexOf('close') !== -1 || bAria.indexOf('clear') !== -1 || bAlt.indexOf('닫기') !== -1) {
                                 continue;
                             }
                             var br = b.getBoundingClientRect();
                             if (br.width >= 10 && br.height >= 10 && br.left >= inputRect.left) {
-                                if (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 || (b.innerText || '').trim() === '검색') {
+                                if (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 ||
+                                    bAlt.indexOf('search') !== -1 || bAlt.indexOf('검색') !== -1 ||
+                                    (b.innerText || '').trim() === '검색') {
                                     submitTarget = b;
                                     rightmostX = 99999;
                                 } else if (br.left > rightmostX) {
@@ -425,7 +496,7 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (submitTarget) {
-                        triggerVueClick(submitTarget);
+                        safeClick(submitTarget);
                     }
                 }
 
@@ -757,6 +828,11 @@ class MainActivity : AppCompatActivity() {
                     if (el.querySelector('video, iframe, input')) return true;
                     if (el.offsetHeight > 320) return true;
                     if (el.querySelectorAll('img').length >= 2) return true;
+                    // 검색 모드이거나 검색 URL일 때는 포스터 1개만 있는 검색 결과 카드도 보호
+                    if ((window._gtvSearchMode || location.href.toLowerCase().indexOf('search') !== -1) &&
+                        el.querySelector('img')) {
+                        return true;
+                    }
                     var txt = el.innerText || '';
                     if (txt.indexOf('Movie') !== -1 || txt.indexOf('Drama') !== -1 ||
                         txt.indexOf('Entertainment') !== -1 || txt.indexOf('Education') !== -1 ||
@@ -793,7 +869,7 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 즉시 숨김 (검색 중 제외)
+                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 숨김 (검색 중 제외)
                     if (!window._gtvSearchMode) {
                         var topBlocks = document.querySelectorAll('header, nav, div');
                         for (var h = 0; h < topBlocks.length; h++) {
@@ -1077,7 +1153,7 @@ class MainActivity : AppCompatActivity() {
                 if (customView != null || isCinemaFullscreen) {
                     exitAllFullscreen()
                 } else if (searchBar.visibility == View.VISIBLE) {
-                    closeSearchBar()
+                    closeSearchBar(resetSiteHeader = true)
                 } else if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
