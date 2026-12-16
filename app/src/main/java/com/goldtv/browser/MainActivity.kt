@@ -308,15 +308,11 @@ class MainActivity : AppCompatActivity() {
                     if (txt === target) {
                         var clickTarget = el.closest('a, button, li') || el;
                         clickTarget.click();
-                        try {
-                            clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                        } catch (e) {}
                         window.scrollTo(0, 0);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 100);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 300);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 650);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 1100);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 1600);
                         return "CLICKED";
                     }
                 }
@@ -660,28 +656,27 @@ class MainActivity : AppCompatActivity() {
                     return nums !== null && nums.length >= 2;
                 }
 
-                // 순수 DOM 구조 기반 최상단 사이트 헤더(≡ 햄버거 + Gold TV + Q 돋보기) 판별 (픽셀 조건 없음)
+                // 순수 DOM 구조 기반 최상단 사이트 헤더(≡ 햄버거 + Gold TV + Q 돋보기) 판별
                 function isTopSiteHeader(el) {
                     if (isRootWrapper(el)) return false;
                     if (el.querySelector('video, iframe, input, h1, h2, h3')) return false;
                     if (hasWorkLinks(el)) return false;
 
-                    var txt = (el.innerText || '').trim();
+                    var txt = (el.textContent || '').trim();
                     if (txt.length > 25) return false;
                     if (hasSectionHeading(txt) || hasFooterText(txt) || hasPlayerDetailText(txt)) return false;
                     if (containsEpisodeTokens(txt)) return false;
 
-                    // <header> 태그이거나 좌우 아이콘(svg 2개 이상)을 가진 상단 바만 해당
                     return el.tagName === 'HEADER' || el.querySelectorAll('svg').length >= 2;
                 }
 
-                // 순수 DOM 구조 기반 사이트 자체 카테고리 바(영화 드라마 예능 시사 ...) 판별 (픽셀 조건 없음)
+                // 순수 DOM 구조 기반 사이트 자체 카테고리 바(영화 드라마 예능 시사 ...) 판별
                 function isSiteCategoryBar(el) {
                     if (isRootWrapper(el)) return false;
                     if (el.querySelector('video, iframe, input, h1, h2, h3')) return false;
                     if (hasWorkLinks(el)) return false;
 
-                    var rawTxt = el.innerText || '';
+                    var rawTxt = el.textContent || '';
                     if (hasSectionHeading(rawTxt) || hasFooterText(rawTxt) || hasPlayerDetailText(rawTxt)) return false;
 
                     var compact = rawTxt.replace(/\s+/g, '');
@@ -704,7 +699,7 @@ class MainActivity : AppCompatActivity() {
                     if (el.querySelector('video, iframe, input, h1, h2, h3')) return true;
                     if (hasWorkLinks(el)) return true;
 
-                    var txt = el.innerText || '';
+                    var txt = el.textContent || '';
                     if (hasPlayerDetailText(txt) || hasSectionHeading(txt)) return true;
 
                     if (isPlayerRoute() && containsEpisodeTokens(txt)) {
@@ -719,58 +714,63 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
-                function getClickableTarget(el) {
-                    return el.closest('button, a, li') || el;
-                }
-
-                // 필터/정렬 버튼이 이미 흰색(#FFFFFF)으로 선택된 상태인지 판별
-                function isPillAlreadySelected(el) {
-                    var nodes = [el];
-                    if (el.parentElement) nodes.push(el.parentElement);
-                    if (el.firstElementChild) nodes.push(el.firstElementChild);
-
-                    for (var i = 0; i < nodes.length; i++) {
-                        var bg = window.getComputedStyle(nodes[i]).backgroundColor || '';
-                        var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-                        if (m) {
-                            var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
-                            if (r > 230 && g > 230 && b > 230) return true;
+                function containsAllFilterWord(el) {
+                    var all = el.querySelectorAll('*');
+                    for (var i = 0; i < all.length; i++) {
+                        if (all[i].children.length === 0) {
+                            var t = (all[i].textContent || '').trim();
+                            if (t === '전체' || t === '최신순' || t === '인기순') return true;
                         }
                     }
-                    return false;
+                    return (el.children.length === 0 && (el.textContent || '').trim() === '전체');
                 }
 
-                // 컨테이너 내부의 모든 말단 텍스트가 짧은 필터 항목(maxLen 이하)으로만 구성되어 있는지 확인
-                function allLeavesAreShortTokens(container, maxLen) {
-                    var all = container.querySelectorAll('*');
-                    var tokenCount = 0;
+                function isShortTokenStrip(el) {
+                    if (!el || el.querySelector('img, video, iframe, input, h1, h2, h3')) return false;
+                    if (hasWorkLinks(el)) return false;
+                    var all = el.querySelectorAll('*');
+                    var count = 0;
                     for (var i = 0; i < all.length; i++) {
                         if (all[i].children.length > 0) continue;
-                        var t = (all[i].innerText || '').trim();
+                        var t = (all[i].textContent || '').trim();
                         if (!t) continue;
-                        if (t.length > maxLen) return false;
-                        tokenCount++;
+                        if (t.length > 20) return false;
+                        count++;
                     }
-                    return tokenCount >= 2;
+                    return count >= 2;
                 }
 
-                // 픽셀 조건 없이 순수 DOM 구조만으로 '전체'·'최신순'이 속한 필터 영역 전체 컨테이너 찾기
+                // '전체' 버튼에서 상위 필터 컨테이너를 순수 DOM 구조로 역추적 (포스터 목록은 절대 포함하지 않음)
                 function findFilterSectionContainer(leaf) {
                     var bestContainer = null;
                     var cur = leaf.parentElement;
 
                     while (cur && !isRootWrapper(cur)) {
-                        // 라우트 최상위 뷰(형제에 푸터가 있는 컨테이너)는 절대 숨기지 않음
-                        if (cur.parentElement && hasFooterText(cur.parentElement.innerText || '')) break;
-                        // 포스터 이미지, 작품 링크, 제목, 플레이어가 나오는 순간 즉시 중단
                         if (cur.querySelector('img, video, iframe, input, h1, h2, h3')) break;
                         if (hasWorkLinks(cur)) break;
 
-                        var txt = cur.innerText || '';
+                        var txt = cur.textContent || '';
                         if (hasSectionHeading(txt) || hasFooterText(txt) || hasPlayerDetailText(txt)) break;
-                        if (!allLeavesAreShortTokens(cur, 20)) break;
 
-                        bestContainer = cur;
+                        var kids = cur.children;
+                        if (kids.length >= 2) {
+                            var allChildrenAreFilterParts = true;
+                            for (var c = 0; c < kids.length; c++) {
+                                var child = kids[c];
+                                var childTxt = (child.textContent || '').trim();
+                                // 빈 형제 컨테이너(아직 로딩 전인 포스터 그리드 등)가 있으면 즉시 중단
+                                if (!childTxt) {
+                                    allChildrenAreFilterParts = false;
+                                    break;
+                                }
+                                if (!containsAllFilterWord(child) && !isShortTokenStrip(child)) {
+                                    allChildrenAreFilterParts = false;
+                                    break;
+                                }
+                            }
+                            if (!allChildrenAreFilterParts) break;
+                            bestContainer = cur;
+                        }
                         cur = cur.parentElement;
                     }
                     return bestContainer;
@@ -862,7 +862,7 @@ class MainActivity : AppCompatActivity() {
                     if (box.querySelector('img, video, iframe')) return false;
                     if (box.children.length > 2) return false;
 
-                    var txt = (box.innerText || '').trim();
+                    var txt = (box.textContent || '').trim();
                     if (txt.length === 0 || txt.length > 28) return false;
 
                     if (/^(?:제\s*)?\d{1,6}\s*(?:화|회|부|편)$|^EP\.?\s*\d{1,6}$/i.test(txt)) return true;
@@ -934,7 +934,7 @@ class MainActivity : AppCompatActivity() {
                     for (var i = 0; i < blocks.length; i++) {
                         var el = blocks[i];
                         if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
-                        var text = (el.innerText || '').trim();
+                        var text = (el.textContent || '').trim();
                         if (text.length > 0 && text.length < 260) {
                             for (var k = 0; k < badKeywords.length; k++) {
                                 if (text.indexOf(badKeywords[k]) !== -1) {
@@ -943,7 +943,7 @@ class MainActivity : AppCompatActivity() {
                                         var p = target.parentElement;
                                         if (!isProtectedContainer(p) &&
                                             p.querySelectorAll('a').length <= 15 &&
-                                            (p.innerText || '').trim().length < 340) {
+                                            (p.textContent || '').trim().length < 340) {
                                             target = p;
                                         } else {
                                             break;
@@ -974,63 +974,25 @@ class MainActivity : AppCompatActivity() {
                         return;
                     }
 
-                    // 5. [1단계] 필터 줄을 숨기기 전, 모든 '전체' 필터 및 '최신순' 정렬을 먼저 선택 확정
-                    var selects = document.querySelectorAll('select');
-                    for (var sl = 0; sl < selects.length; sl++) {
-                        var sel = selects[sl];
-                        for (var op = 0; op < sel.options.length; op++) {
-                            var optText = (sel.options[op].text || '').trim();
-                            if ((optText === '전체' || optText.indexOf('최신') !== -1) && sel.selectedIndex !== op) {
-                                sel.selectedIndex = op;
-                                sel.dispatchEvent(new Event('change', { bubbles: true }));
-                                break;
-                            }
-                        }
-                    }
-
-                    var routeKey = location.href;
+                    // 5. 기본 '전체'·최신순 목록 상태를 유지한 채 필터 영역(왼쪽 '전체' + 오른쪽 노란 버튼 4줄) 일괄 숨김
                     var leaves = document.querySelectorAll('button, a, li, span, div');
-                    for (var a = 0; a < leaves.length; a++) {
-                        var pill = leaves[a];
-                        if (pill.children.length > 0) continue;
-                        var pillLabel = (pill.innerText || '').trim();
-                        if (pillLabel === '전체' || pillLabel === '최신순') {
-                            var clickPill = getClickableTarget(pill);
-                            if (!isProtectedContainer(clickPill) &&
-                                !isPillAlreadySelected(clickPill) &&
-                                clickPill.dataset.gtvAppliedRoute !== routeKey) {
-                                clickPill.dataset.gtvAppliedRoute = routeKey;
-                                clickPill.click();
-                                try {
-                                    clickPill.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                                } catch (e) {}
-                            }
-                        }
-                    }
-
-                    // 6. [2단계] '전체'·'최신순'·'인기순'이 속한 필터 영역 컨테이너 전체(왼쪽 '전체' + 오른쪽 노란 스크롤 영역 모두) 일괄 숨김
                     for (var b = 0; b < leaves.length; b++) {
                         var leaf = leaves[b];
                         if (leaf.children.length > 0) continue;
                         if (leaf.closest('[data-gtv-hidden="1"]')) continue;
-                        var label = (leaf.innerText || '').trim();
+                        var label = (leaf.textContent || '').trim();
                         if (label !== '전체' && label !== '최신순' && label !== '인기순') continue;
 
                         var filterSection = findFilterSectionContainer(leaf);
                         if (filterSection) {
                             hideElement(filterSection);
-                        } else {
-                            var pillBox = getClickableTarget(leaf);
-                            if (!isProtectedContainer(pillBox)) {
-                                hideElement(pillBox);
-                            }
                         }
                     }
                 }
 
                 window._gtvCleanNow = cleanDom;
 
-                // 플레이어 감지 (상단 '전체화면' 버튼 표시용 - DOM 기반)
+                // 플레이어 감지 (상단 '전체화면' 버튼 표시용)
                 function syncPlayerVisibility() {
                     var hasActivePlayer = false;
                     var videos = document.querySelectorAll('video');
