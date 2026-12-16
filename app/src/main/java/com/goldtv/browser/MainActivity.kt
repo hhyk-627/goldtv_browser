@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         "googletagmanager.com"
     )
 
+    // 스마트폰과 태블릿(패드류)은 false로 유지하고, 실제 TV 환경만 true로 판별
     private fun isTelevisionDevice(): Boolean {
         val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
@@ -329,6 +330,7 @@ class MainActivity : AppCompatActivity() {
     private fun selectSpaCategory(categoryLabel: String) {
         val js = """
             (function() {
+                window._gtvCategorySwitchAt = Date.now();
                 var target = "$categoryLabel".replace(/\s+/g, '');
                 var candidates = document.querySelectorAll('a, button, li, span, div');
                 for (var i = 0; i < candidates.length; i++) {
@@ -344,7 +346,10 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() {
                             if (window._gtvCleanNow) window._gtvCleanNow();
                             if (window._gtvRefreshPosters) window._gtvRefreshPosters();
-                        }, 600);
+                        }, 500);
+                        setTimeout(function() {
+                            if (window._gtvRefreshPosters) window._gtvRefreshPosters();
+                        }, 1200);
                         return "CLICKED";
                     }
                 }
@@ -562,6 +567,7 @@ class MainActivity : AppCompatActivity() {
         if (attempt > 15) return
         val js = """
             (function() {
+                window._gtvCategorySwitchAt = Date.now();
                 var target = "$categoryLabel".replace(/\s+/g, '');
                 var candidates = document.querySelectorAll('a, button, li, span, div');
                 for (var i = 0; i < candidates.length; i++) {
@@ -577,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() {
                             if (window._gtvCleanNow) window._gtvCleanNow();
                             if (window._gtvRefreshPosters) window._gtvRefreshPosters();
-                        }, 600);
+                        }, 500);
                         return "CLICKED";
                     }
                 }
@@ -750,6 +756,12 @@ class MainActivity : AppCompatActivity() {
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
                     if (isTopSiteHeader(el) || isSiteCategoryBar(el)) return false;
 
+                    // 카테고리 전환 직후(1.5초 이내)에는 목록 컨테이너 오인 숨김 방지
+                    if (window._gtvCategorySwitchAt && (Date.now() - window._gtvCategorySwitchAt) < 1500) {
+                        var childCount = el.querySelectorAll('div, section, a').length;
+                        if (childCount >= 4 && !el.querySelector('.types, .types_')) return true;
+                    }
+
                     if (el.querySelector('img, video, iframe, h1, h2, h3')) return true;
                     if (hasWorkLinks(el)) return true;
 
@@ -768,7 +780,7 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
-                // [핸드폰·TV 공통] 모든 탭의 필터 영역 숨김
+                // [핸드폰·패드·TV 공통] 모든 탭의 필터 영역 숨김 (목록/포스터/제목 보호)
                 function applyCommonFilterCleanup() {
                     if (isPlayerRoute() || isSearchRoute()) return;
 
@@ -786,7 +798,7 @@ class MainActivity : AppCompatActivity() {
                         var cur = allTypeEls[t].parentElement;
                         var stopEl = null;
                         while (cur && !isRootWrapper(cur)) {
-                            if (cur.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]')) break;
+                            if (cur.querySelector('img, video, iframe, h1, h2, h3, a[href*="PagePlayer"], a[href*="ids="]')) break;
                             var cTxt = cur.textContent || '';
                             if (cTxt.indexOf('영화 Movie') !== -1 || cTxt.indexOf('드라마 Drama') !== -1 ||
                                 cTxt.indexOf('예능 Entertainment') !== -1 || cTxt.indexOf('시사 Education') !== -1 ||
@@ -800,7 +812,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // [핸드폰·TV 공통] 포스터 이미지 지연 로딩 해제 및 깨짐 재시도 보완
+                // [핸드폰·패드·TV 공통] 포스터 이미지 지연 로딩 해제 및 깨짐 재시도 보완
                 function refreshPosters() {
                     var imgs = document.querySelectorAll('img');
                     for (var i = 0; i < imgs.length; i++) {
