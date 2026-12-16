@@ -1,8 +1,11 @@
 package com.goldtv.browser
 
 import android.annotation.SuppressLint
+import android.app.UiModeManager
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioManager
@@ -72,7 +75,25 @@ class MainActivity : AppCompatActivity() {
         "googletagmanager.com"
     )
 
+    // 스마트폰과 태블릿(패드류)은 false로 유지하고, 실제 TV 환경만 true로 판별
+    private fun isTelevisionDevice(): Boolean {
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
+            return true
+        }
+        val pm = packageManager
+        val hasLeanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        val hasTelevision = pm.hasSystemFeature("android.hardware.type.television")
+        val isTouchscreen = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        return (hasLeanback || hasTelevision) && !isTouchscreen
+    }
+
     inner class GoldTvBridge {
+        @JavascriptInterface
+        fun isTvEnvironment(): Boolean {
+            return isTelevisionDevice()
+        }
+
         @JavascriptInterface
         fun onPlayerVisibleChanged(hasPlayer: Boolean) {
             runOnUiThread {
@@ -350,8 +371,8 @@ class MainActivity : AppCompatActivity() {
                     var wrap = target.closest('[class*="player"], [id*="player"], .video-js, .plyr') || target;
                     wrap.setAttribute('data-gtv-cinema-fs', '1');
                     document.body.style.overflow = 'hidden';
-                    if (window._gtvEnsurePlaybackStarted) {
-                        window._gtvEnsurePlaybackStarted();
+                    if (window._gtvStartPlaybackSequence) {
+                        window._gtvStartPlaybackSequence();
                     }
                     return "FULLSCREEN_OK";
                 }
@@ -569,8 +590,11 @@ class MainActivity : AppCompatActivity() {
     private fun injectPageEnhancer() {
         val js = """
             (function() {
-                function isTvWideLayout() {
-                    return (window.innerWidth || document.documentElement.clientWidth || 0) >= 900;
+                function isTvMode() {
+                    if (window.GoldTvBridge && window.GoldTvBridge.isTvEnvironment) {
+                        return !!window.GoldTvBridge.isTvEnvironment();
+                    }
+                    return false;
                 }
 
                 function ensureStyle() {
@@ -615,14 +639,10 @@ class MainActivity : AppCompatActivity() {
                                 width: 100vw !important;
                                 height: 100vh !important;
                             }
-                            html, body, .page, .el-main {
+                            html, body {
                                 background-color: #121212 !important;
                                 margin-top: 0 !important;
-                                margin-left: 0 !important;
                                 padding-top: 0 !important;
-                                padding-left: 0 !important;
-                            }
-                            body {
                                 padding-bottom: 12px !important;
                             }
                             *:focus {
@@ -741,31 +761,6 @@ class MainActivity : AppCompatActivity() {
                     if (!el || el.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(el)) return;
                     el.setAttribute('data-gtv-hidden', '1');
                     el.style.setProperty('display', 'none', 'important');
-                    el.style.setProperty('width', '0', 'important');
-                    el.style.setProperty('margin', '0', 'important');
-                    el.style.setProperty('padding', '0', 'important');
-                }
-
-                function disableSiteSearchInputs() {
-                    var inputs = document.querySelectorAll('input, textarea');
-                    for (var i = 0; i < inputs.length; i++) {
-                        var inp = inputs[i];
-                        inp.setAttribute('tabindex', '-1');
-                        inp.setAttribute('readonly', 'true');
-                        if (document.activeElement === inp && inp.blur) {
-                            inp.blur();
-                        }
-                        var box = inp.closest('form, div, section') || inp;
-                        if (!box.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]') &&
-                            (box.textContent || '').trim().length < 80) {
-                            hideElement(box);
-                        } else {
-                            hideElement(inp);
-                        }
-                    }
-                    if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
-                        window.GoldTvBridge.hideKeyboard();
-                    }
                 }
 
                 function ensureIframeAutoplayAttr() {
@@ -795,7 +790,7 @@ class MainActivity : AppCompatActivity() {
                     return null;
                 }
 
-                function triggerPlayNowOrRetry(sessionToken) {
+                function triggerPlayAttempt(sessionToken) {
                     if (window._gtvEpisodePlayToken !== sessionToken) return;
                     ensureIframeAutoplayAttr();
 
@@ -814,7 +809,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                window._gtvEnsurePlaybackStarted = function() {
+                window._gtvStartPlaybackSequence = function() {
                     if (document.activeElement && document.activeElement.blur) {
                         document.activeElement.blur();
                     }
@@ -823,11 +818,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     var token = String(Date.now()) + '_' + Math.random();
                     window._gtvEpisodePlayToken = token;
-                    var delays = [200, 900, 1800, 3000];
+                    var delays = [250, 950, 1850, 3100];
                     for (var d = 0; d < delays.length; d++) {
                         (function(delayMs) {
                             setTimeout(function() {
-                                triggerPlayNowOrRetry(token);
+                                triggerPlayAttempt(token);
                             }, delayMs);
                         })(delays[d]);
                     }
@@ -835,7 +830,7 @@ class MainActivity : AppCompatActivity() {
 
                 function armPlaybackForSelectedEpisode() {
                     window.scrollTo(0, 0);
-                    window._gtvEnsurePlaybackStarted();
+                    window._gtvStartPlaybackSequence();
                 }
 
                 window._gtvToggleRemotePlay = function() {
@@ -893,7 +888,7 @@ class MainActivity : AppCompatActivity() {
                 if (!window._gtvEpisodeClickListenerAdded) {
                     window._gtvEpisodeClickListenerAdded = true;
                     document.addEventListener('click', function(e) {
-                        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                        if (isTvMode() && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
                             e.preventDefault();
                             if (e.target.blur) e.target.blur();
                             if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
@@ -904,11 +899,11 @@ class MainActivity : AppCompatActivity() {
                         if (isEpisodeOrLineButton(e.target)) {
                             armPlaybackForSelectedEpisode();
                         } else if (isPlayerRoute() && e.target && e.target.closest('video, iframe, [class*="player"], [id*="player"], button')) {
-                            window._gtvEnsurePlaybackStarted();
+                            window._gtvStartPlaybackSequence();
                         }
                     }, true);
                     document.addEventListener('focusin', function(e) {
-                        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                        if (isTvMode() && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
                             if (e.target.blur) e.target.blur();
                             if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
                                 window.GoldTvBridge.hideKeyboard();
@@ -917,7 +912,7 @@ class MainActivity : AppCompatActivity() {
                     }, true);
                     document.addEventListener('keydown', function(e) {
                         if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23) {
-                            if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
+                            if (isTvMode() && document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
                                 e.preventDefault();
                                 document.activeElement.blur();
                                 if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
@@ -937,9 +932,67 @@ class MainActivity : AppCompatActivity() {
                     }, true);
                 }
 
+                // [TV 전용] 검색창 포커스 차단 및 숨김, 좌측 여백 및 필터 숨김
+                function applyTvOnlyCleanup() {
+                    var pageEl = document.querySelector('.page');
+                    if (pageEl) {
+                        pageEl.style.setProperty('margin-left', '0', 'important');
+                        pageEl.style.setProperty('padding-left', '0', 'important');
+                        pageEl.style.setProperty('width', '100%', 'important');
+                    }
+
+                    var inputs = document.querySelectorAll('input, textarea');
+                    for (var i = 0; i < inputs.length; i++) {
+                        var inp = inputs[i];
+                        inp.setAttribute('tabindex', '-1');
+                        inp.setAttribute('readonly', 'true');
+                        if (document.activeElement === inp && inp.blur) {
+                            inp.blur();
+                        }
+                        var box = inp.closest('form, div, section') || inp;
+                        if (!box.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]') &&
+                            (box.textContent || '').trim().length < 80) {
+                            hideElement(box);
+                        } else {
+                            hideElement(inp);
+                        }
+                    }
+                    if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
+                        window.GoldTvBridge.hideKeyboard();
+                    }
+
+                    if (isPlayerRoute() || isSearchRoute()) return;
+
+                    var tvFilterRows = document.querySelectorAll('section.el-container');
+                    for (var r = 0; r < tvFilterRows.length; r++) {
+                        if (tvFilterRows[r].querySelector('.types, .types_') &&
+                            !tvFilterRows[r].querySelector('img, video, iframe') &&
+                            !hasWorkLinks(tvFilterRows[r])) {
+                            hideElement(tvFilterRows[r]);
+                        }
+                    }
+
+                    var allTypeEls = document.querySelectorAll('.types, .types_');
+                    for (var t = 0; t < allTypeEls.length; t++) {
+                        var cur = allTypeEls[t].parentElement;
+                        var stopEl = null;
+                        while (cur && !isRootWrapper(cur)) {
+                            if (cur.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]')) break;
+                            var cTxt = cur.textContent || '';
+                            if (cTxt.indexOf('영화 Movie') !== -1 || cTxt.indexOf('드라마 Drama') !== -1 ||
+                                cTxt.indexOf('예능 Entertainment') !== -1 || cTxt.indexOf('시사 Education') !== -1 ||
+                                cTxt.indexOf('애니메이션 Anime') !== -1) break;
+                            stopEl = cur;
+                            cur = cur.parentElement;
+                        }
+                        if (stopEl) {
+                            hideElement(stopEl);
+                        }
+                    }
+                }
+
                 function cleanDom() {
                     ensureStyle();
-                    disableSiteSearchInputs();
 
                     var headerCandidates = document.querySelectorAll('header, nav, div');
                     for (var h = 0; h < headerCandidates.length; h++) {
@@ -962,8 +1015,12 @@ class MainActivity : AppCompatActivity() {
                     var badKeywords = [
                         '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
                         '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
-                        '배너문의', '대피소', '스포츠분석', '시청기록'
+                        '배너문의', '대피소', '스포츠분석'
                     ];
+                    if (isTvMode()) {
+                        badKeywords.push('시청기록');
+                    }
+
                     var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
                     for (var i = 0; i < blocks.length; i++) {
                         var el = blocks[i];
@@ -998,42 +1055,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
+                    if (isTvMode()) {
+                        applyTvOnlyCleanup();
+                    }
+
                     if (isPlayerRoute()) {
                         ensureTvosFocusable();
-                        return;
-                    }
-                    if (isSearchRoute()) {
-                        return;
-                    }
-
-                    // TV 화면(가로 900px 이상)에서는 필터 전체(.types / .types_ 영역) 숨김, 핸드폰 화면은 유지
-                    if (isTvWideLayout()) {
-                        var tvFilterRows = document.querySelectorAll('section.el-container');
-                        for (var r = 0; r < tvFilterRows.length; r++) {
-                            if (tvFilterRows[r].querySelector('.types, .types_') &&
-                                !tvFilterRows[r].querySelector('img, video, iframe') &&
-                                !hasWorkLinks(tvFilterRows[r])) {
-                                hideElement(tvFilterRows[r]);
-                            }
-                        }
-
-                        var allTypeEls = document.querySelectorAll('.types, .types_');
-                        for (var t = 0; t < allTypeEls.length; t++) {
-                            var cur = allTypeEls[t].parentElement;
-                            var stopEl = null;
-                            while (cur && !isRootWrapper(cur)) {
-                                if (cur.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]')) break;
-                                var cTxt = cur.textContent || '';
-                                if (cTxt.indexOf('영화 Movie') !== -1 || cTxt.indexOf('드라마 Drama') !== -1 ||
-                                    cTxt.indexOf('예능 Entertainment') !== -1 || cTxt.indexOf('시사 Education') !== -1 ||
-                                    cTxt.indexOf('애니메이션 Anime') !== -1) break;
-                                stopEl = cur;
-                                cur = cur.parentElement;
-                            }
-                            if (stopEl) {
-                                hideElement(stopEl);
-                            }
-                        }
                     }
                 }
 
