@@ -620,7 +620,6 @@ class MainActivity : AppCompatActivity() {
                     if (!el || el === document.body || el === document.documentElement || el.id === 'app') return true;
                     if (el.classList && el.classList.contains('page')) return true;
                     if (el.parentElement && el.parentElement.id === 'app') return true;
-                    if (el.querySelector('video, iframe')) return true;
                     return false;
                 }
 
@@ -697,7 +696,7 @@ class MainActivity : AppCompatActivity() {
 
                     if (isTopSiteHeader(el) || isSiteCategoryBar(el)) return false;
 
-                    if (el.querySelector('video, iframe, input, h1, h2, h3')) return true;
+                    if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return true;
                     if (hasWorkLinks(el)) return true;
 
                     var txt = el.textContent || '';
@@ -913,7 +912,7 @@ class MainActivity : AppCompatActivity() {
                         return;
                     }
 
-                    // 5. [실제 HTML 검증 기반] 미선택 상태(.types)인 '전체' 또는 '최신순'만 먼저 선택 확정
+                    // 5. 숨기기 전 미선택(.types) 상태의 '전체' / '최신순'을 먼저 클릭해 선택 확정
                     var unselectedPills = document.querySelectorAll('.types');
                     for (var u = 0; u < unselectedPills.length; u++) {
                         var pill = unselectedPills[u];
@@ -923,28 +922,25 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 6. [실제 HTML 검증 기반] div.page 직계 필터 컨테이너(<div><section class="el-container">...) 통째로 숨김
-                    var firstType = document.querySelector('.types, .types_');
-                    if (firstType) {
-                        var cur = firstType.parentElement;
-                        var filterRoot = null;
-                        while (cur && !isRootWrapper(cur)) {
-                            if (cur.querySelector('img, video, iframe, input, h1, h2, h3')) break;
-                            if (hasWorkLinks(cur)) break;
-                            var cTxt = cur.textContent || '';
-                            if (hasSectionHeading(cTxt) || hasFooterText(cTxt) || hasPlayerDetailText(cTxt)) break;
-                            filterRoot = cur;
-                            cur = cur.parentElement;
-                        }
-                        if (filterRoot) {
-                            hideElement(filterRoot);
+                    // 6. 실제 HTML 구조 기반 필터 영역(section.el-container들을 감싸는 필터 컨테이너만) 숨김
+                    var pageRoot = document.querySelector('.page');
+                    if (pageRoot) {
+                        var pageChildren = pageRoot.children;
+                        for (var pc = 0; pc < pageChildren.length; pc++) {
+                            var child = pageChildren[pc];
+                            if (child.querySelector('section.el-container, .types, .types_') &&
+                                !child.querySelector('img, video, iframe, input, h1, h2, h3') &&
+                                !hasWorkLinks(child)) {
+                                hideElement(child);
+                            }
                         }
                     }
 
-                    // 혹시 개별 section.el-container가 남아 있으면 함께 숨김
                     var filterRows = document.querySelectorAll('section.el-container');
                     for (var r = 0; r < filterRows.length; r++) {
-                        if (filterRows[r].querySelector('.types, .types_')) {
+                        if (filterRows[r].querySelector('.types, .types_') &&
+                            !filterRows[r].querySelector('img, video, iframe') &&
+                            !hasWorkLinks(filterRows[r])) {
                             hideElement(filterRows[r]);
                         }
                     }
