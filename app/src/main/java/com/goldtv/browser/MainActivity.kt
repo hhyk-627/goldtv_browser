@@ -3,7 +3,6 @@ package com.goldtv.browser
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.os.Message
 import android.view.KeyEvent
@@ -148,9 +147,11 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 var target = "$categoryLabel".replace(/\s+/g, '');
-                var candidates = document.querySelectorAll('a, button, li, span, div');
+                var candidates = document.querySelectorAll('nav a, nav li, nav button, ul a, ul li, a, button, li, span');
                 for (var i = 0; i < candidates.length; i++) {
                     var el = candidates[i];
+                    var tag = el.tagName;
+                    if (tag === 'H1' || tag === 'H2' || tag === 'H3') continue;
                     if (el.children.length > 2) continue;
                     var txt = (el.innerText || el.textContent || '').replace(/\s+/g, '');
                     if (txt === target) {
@@ -174,25 +175,37 @@ class MainActivity : AppCompatActivity() {
     private fun triggerPageSearch() {
         val js = """
             (function() {
-                var inputs = document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])');
-                for (var i = 0; i < inputs.length; i++) {
-                    var inp = inputs[i];
-                    if (inp.offsetParent !== null) {
-                        inp.scrollIntoView({behavior: 'smooth', block: 'center'});
-                        inp.focus();
-                        inp.click();
-                        return;
+                // 1. 숨겨진 상단 헤더의 검색(돋보기) 버튼 먼저 트리거
+                var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
+                if (header) {
+                    var icons = header.querySelectorAll('button, a, i, span, svg, div');
+                    for (var k = 0; k < icons.length; k++) {
+                        var el = icons[k];
+                        var cls = (el.className || '').toString().toLowerCase();
+                        var aria = (el.getAttribute('aria-label') || '').toLowerCase();
+                        if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1 || el.tagName.toLowerCase() === 'svg') {
+                            var rect = el.getBoundingClientRect();
+                            // 오른쪽 돋보기 위치(x > 150) 또는 search 클래스 클릭
+                            if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1 || rect.left > 150) {
+                                el.click();
+                                break;
+                            }
+                        }
                     }
                 }
-                var btns = document.querySelectorAll('button, a, i, span, svg');
-                for (var j = 0; j < btns.length; j++) {
-                    var cls = (btns[j].className || '').toString().toLowerCase();
-                    var aria = (btns[j].getAttribute('aria-label') || '').toLowerCase();
-                    if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
-                        btns[j].click();
-                        break;
+                // 2. 열린 검색 입력창에 포커스
+                setTimeout(function() {
+                    var inputs = document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])');
+                    for (var i = 0; i < inputs.length; i++) {
+                        var inp = inputs[i];
+                        if (inp.offsetParent !== null) {
+                            inp.scrollIntoView({behavior: 'smooth', block: 'center'});
+                            inp.focus();
+                            inp.click();
+                            return;
+                        }
                     }
-                }
+                }, 150);
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -220,12 +233,12 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                injectAdCleaner()
+                injectPageEnhancer()
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                injectAdCleaner()
+                injectPageEnhancer()
                 val category = pendingCategory
                 if (category != null) {
                     pendingCategory = null
@@ -244,7 +257,6 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
 
-                // 외부 광고/스포츠분석 도메인 이탈 방지
                 if (!host.contains("goldtv20.com") &&
                     !host.contains("cloudflare") &&
                     !host.contains("akamai") &&
@@ -308,7 +320,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun injectAdCleaner() {
+    private fun injectPageEnhancer() {
         val js = """
             (function() {
                 if (!document.getElementById('goldtv-clean-style')) {
@@ -322,14 +334,19 @@ class MainActivity : AppCompatActivity() {
                         a[href*="toto"], a[href*="casino"], a[href*="bet"],
                         a[target="_blank"],
                         img[src*=".gif"],
-                        footer, [class*="footer"] {
+                        footer, [class*="footer"],
+                        [data-gtv-hidden="1"] {
                             display: none !important;
                             visibility: hidden !important;
                             height: 0 !important;
+                            min-height: 0 !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
                             overflow: hidden !important;
                         }
                         body {
                             background-color: #121212 !important;
+                            padding-top: 0 !important;
                             padding-bottom: 12px !important;
                         }
                     `;
@@ -338,8 +355,83 @@ class MainActivity : AppCompatActivity() {
 
                 window.open = function() { return null; };
 
+                // 알약 버튼이 흰색(활성 상태)인지 판별
+                function isPillActive(el) {
+                    var bg = window.getComputedStyle(el).backgroundColor || '';
+                    var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+                    if (!m) return false;
+                    var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+                    return (r > 230 && g > 230 && b > 230);
+                }
+
+                function hideElement(el) {
+                    if (!el || el === document.body || el === document.documentElement || el.id === 'app') return;
+                    el.setAttribute('data-gtv-hidden', '1');
+                    el.style.setProperty('display', 'none', 'important');
+                }
+
                 function cleanDom() {
-                    // 배너문의, 대피소, 스포츠분석 등 광고성 텍스트 블록 제거
+                    // [수정 1] 햄버거 버튼 + Gold TV 로고 + 검색 아이콘이 있는 사이트 상단 헤더 숨김
+                    var headers = document.querySelectorAll('header, nav, div');
+                    for (var h = 0; h < headers.length; h++) {
+                        var hdr = headers[h];
+                        if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
+                        var rect = hdr.getBoundingClientRect();
+                        if (rect.top >= -5 && rect.top <= 90 && rect.height >= 36 && rect.height <= 90) {
+                            var htmlLower = (hdr.innerHTML || '').toLowerCase();
+                            var textNorm = (hdr.innerText || '').replace(/\s+/g, '').toLowerCase();
+                            if (textNorm === 'goldtv' || (htmlLower.indexOf('gold') !== -1 && htmlLower.indexOf('logo') !== -1)) {
+                                hdr.setAttribute('data-gtv-site-header', '1');
+                                hideElement(hdr);
+                                continue;
+                            }
+                        }
+                    }
+
+                    // [수정 2] 3번째 줄 사이트 자체 카테고리 바 (영화, 드라마, 예능, 시사...) 숨김
+                    var navBars = document.querySelectorAll('nav, ul, div');
+                    for (var n = 0; n < navBars.length; n++) {
+                        var bar = navBars[n];
+                        if (bar.getAttribute('data-gtv-hidden') === '1') continue;
+                        var t = (bar.innerText || '').replace(/\s+/g, '');
+                        if (t.length > 0 && t.length < 60 &&
+                            t.indexOf('영화') !== -1 &&
+                            t.indexOf('드라마') !== -1 &&
+                            t.indexOf('예능') !== -1 &&
+                            t.indexOf('시사') !== -1) {
+                            hideElement(bar);
+                        }
+                    }
+
+                    // [수정 3] 필터 아이콘/알약 제거 전 '전체' 및 '최신순' 강제 선택 후 숨김
+                    var buttons = document.querySelectorAll('button, a, li, span, div');
+                    for (var b = 0; b < buttons.length; b++) {
+                        var btn = buttons[b];
+                        if (btn.children.length > 1) continue;
+                        var label = (btn.innerText || '').trim();
+
+                        if (label === '전체') {
+                            if (!isPillActive(btn) && !btn.dataset.gtvAllApplied) {
+                                btn.dataset.gtvAllApplied = '1';
+                                btn.click();
+                            }
+                            var filterRow = btn.parentElement;
+                            if (filterRow && filterRow.children.length >= 3) {
+                                hideElement(filterRow);
+                            }
+                        } else if (label === '최신순') {
+                            if (!isPillActive(btn) && !btn.dataset.gtvLatestApplied) {
+                                btn.dataset.gtvLatestApplied = '1';
+                                btn.click();
+                            }
+                            var sortRow = btn.parentElement;
+                            if (sortRow && (sortRow.innerText || '').indexOf('인기순') !== -1) {
+                                hideElement(sortRow);
+                            }
+                        }
+                    }
+
+                    // 기존 광고/하단 고정 바 제거
                     var badKeywords = ['배너문의', '대피소', '스포츠분석', '사업자등록번호', '통신판매신고번호'];
                     var nodes = document.querySelectorAll('div, section, nav, ul, p, a, span');
                     for (var i = 0; i < nodes.length; i++) {
@@ -350,36 +442,79 @@ class MainActivity : AppCompatActivity() {
                             for (var k = 0; k < badKeywords.length; k++) {
                                 if (text.indexOf(badKeywords[k]) !== -1) {
                                     var target = el.closest('div, section, nav, ul') || el;
-                                    if (target && target !== document.body && target.id !== 'app') {
-                                        target.style.setProperty('display', 'none', 'important');
-                                    }
+                                    hideElement(target);
                                     break;
                                 }
                             }
                         }
-                        // 하단 고정(fixed) 플로팅 바 제거
                         var st = window.getComputedStyle(el);
                         if (st && st.position === 'fixed' && parseInt(st.bottom, 10) <= 20) {
-                            el.style.setProperty('display', 'none', 'important');
+                            hideElement(el);
                         }
                         el.dataset.gtvChecked = '1';
                     }
 
-                    // 외부 사이트 링크 숨김
                     var links = document.querySelectorAll('a[href^="http"]');
                     for (var j = 0; j < links.length; j++) {
                         var href = links[j].href || '';
                         if (href.indexOf('goldtv20.com') === -1) {
-                            links[j].style.setProperty('display', 'none', 'important');
+                            hideElement(links[j]);
                         }
                     }
                 }
 
+                // [수정 4 - 추정 로직] 상세 페이지 진입 시 최신 회차 자동 선택 및 자동 재생
+                function autoSelectLatestAndPlay() {
+                    var pageKey = location.href + '|' + (document.title || '');
+                    var candidates = document.querySelectorAll('button, a, li, span, div');
+                    var bestEpEl = null;
+                    var bestEpNum = -1;
+
+                    for (var i = 0; i < candidates.length; i++) {
+                        var el = candidates[i];
+                        if (el.children.length > 1) continue;
+                        if (el.closest('[data-gtv-hidden="1"]')) continue;
+                        var txt = (el.innerText || '').trim();
+                        if (txt.length === 0 || txt.length > 20) continue;
+
+                        // '제 5 화', '5화', '261215회' 형태만 회차로 인식 (연도 2026 등 오클릭 방지)
+                        var m = txt.match(/^제?\s*(\d{1,6})\s*(화|회)$/);
+                        if (m) {
+                            var num = parseInt(m[1], 10);
+                            if (num > bestEpNum) {
+                                bestEpNum = num;
+                                bestEpEl = el;
+                            }
+                        }
+                    }
+
+                    if (bestEpEl && window._gtvAutoEpKey !== pageKey) {
+                        window._gtvAutoEpKey = pageKey;
+                        if (!isPillActive(bestEpEl)) {
+                            bestEpEl.click();
+                        }
+                    }
+
+                    // 비디오 자동 재생 시도
+                    var tryPlay = function() {
+                        var videos = document.querySelectorAll('video');
+                        for (var v = 0; v < videos.length; v++) {
+                            if (videos[v].paused) {
+                                videos[v].play().catch(function(){});
+                            }
+                        }
+                    };
+                    setTimeout(tryPlay, 400);
+                    setTimeout(tryPlay, 1100);
+                }
+
                 cleanDom();
+                autoSelectLatestAndPlay();
 
                 if (!window._goldtvObserver) {
                     window._goldtvObserver = new MutationObserver(function() {
                         cleanDom();
+                        autoSelectLatestAndPlay();
                     });
                     if (document.body) {
                         window._goldtvObserver.observe(document.body, { childList: true, subtree: true });
@@ -438,7 +573,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        // TVOS 리모컨 재생/일시정지 및 탐색 키 지원
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 webView.evaluateJavascript(
