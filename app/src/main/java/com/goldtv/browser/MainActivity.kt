@@ -75,7 +75,6 @@ class MainActivity : AppCompatActivity() {
         "googletagmanager.com"
     )
 
-    // 스마트폰과 태블릿(패드류)은 false로 유지하고, 실제 TV 환경만 true로 판별
     private fun isTelevisionDevice(): Boolean {
         val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
         if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) {
@@ -342,7 +341,10 @@ class MainActivity : AppCompatActivity() {
                         var clickTarget = el.closest('a, button, li') || el;
                         clickTarget.click();
                         window.scrollTo(0, 0);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 900);
+                        setTimeout(function() {
+                            if (window._gtvCleanNow) window._gtvCleanNow();
+                            if (window._gtvRefreshPosters) window._gtvRefreshPosters();
+                        }, 600);
                         return "CLICKED";
                     }
                 }
@@ -572,7 +574,10 @@ class MainActivity : AppCompatActivity() {
                         var clickTarget = el.closest('a, button, li') || el;
                         clickTarget.click();
                         window.scrollTo(0, 0);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 900);
+                        setTimeout(function() {
+                            if (window._gtvCleanNow) window._gtvCleanNow();
+                            if (window._gtvRefreshPosters) window._gtvRefreshPosters();
+                        }, 600);
                         return "CLICKED";
                     }
                 }
@@ -763,6 +768,64 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
+                // [핸드폰·TV 공통] 모든 탭의 필터 영역 숨김
+                function applyCommonFilterCleanup() {
+                    if (isPlayerRoute() || isSearchRoute()) return;
+
+                    var filterRows = document.querySelectorAll('section.el-container');
+                    for (var r = 0; r < filterRows.length; r++) {
+                        if (filterRows[r].querySelector('.types, .types_') &&
+                            !filterRows[r].querySelector('img, video, iframe') &&
+                            !hasWorkLinks(filterRows[r])) {
+                            hideElement(filterRows[r]);
+                        }
+                    }
+
+                    var allTypeEls = document.querySelectorAll('.types, .types_');
+                    for (var t = 0; t < allTypeEls.length; t++) {
+                        var cur = allTypeEls[t].parentElement;
+                        var stopEl = null;
+                        while (cur && !isRootWrapper(cur)) {
+                            if (cur.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]')) break;
+                            var cTxt = cur.textContent || '';
+                            if (cTxt.indexOf('영화 Movie') !== -1 || cTxt.indexOf('드라마 Drama') !== -1 ||
+                                cTxt.indexOf('예능 Entertainment') !== -1 || cTxt.indexOf('시사 Education') !== -1 ||
+                                cTxt.indexOf('애니메이션 Anime') !== -1) break;
+                            stopEl = cur;
+                            cur = cur.parentElement;
+                        }
+                        if (stopEl) {
+                            hideElement(stopEl);
+                        }
+                    }
+                }
+
+                // [핸드폰·TV 공통] 포스터 이미지 지연 로딩 해제 및 깨짐 재시도 보완
+                function refreshPosters() {
+                    var imgs = document.querySelectorAll('img');
+                    for (var i = 0; i < imgs.length; i++) {
+                        var img = imgs[i];
+                        if (img.closest('[data-gtv-hidden="1"]')) continue;
+                        if (img.getAttribute('loading') === 'lazy') {
+                            img.setAttribute('loading', 'eager');
+                        }
+                        var lazySrc = img.getAttribute('data-src') ||
+                                      img.getAttribute('data-original') ||
+                                      img.getAttribute('data-lazy') ||
+                                      img.getAttribute('data-url');
+                        var currentSrc = img.getAttribute('src') || '';
+                        if (lazySrc && (!currentSrc || currentSrc.indexOf('data:image') === 0 || currentSrc.indexOf('blank') !== -1)) {
+                            img.setAttribute('src', lazySrc);
+                        } else if (img.complete && img.naturalWidth === 0 && currentSrc && !img.getAttribute('data-gtv-img-retried')) {
+                            img.setAttribute('data-gtv-img-retried', '1');
+                            var sep = currentSrc.indexOf('?') === -1 ? '?' : '&';
+                            img.setAttribute('src', currentSrc + sep + '_gtvr=' + Date.now());
+                        }
+                    }
+                }
+
+                window._gtvRefreshPosters = refreshPosters;
+
                 function ensureIframeAutoplayAttr() {
                     var iframes = document.querySelectorAll('iframe');
                     for (var f = 0; f < iframes.length; f++) {
@@ -888,6 +951,10 @@ class MainActivity : AppCompatActivity() {
                 if (!window._gtvEpisodeClickListenerAdded) {
                     window._gtvEpisodeClickListenerAdded = true;
                     document.addEventListener('click', function(e) {
+                        if (e.target && e.target.closest('a[href*="PagePlayer"], a[href*="ids="]')) {
+                            setTimeout(refreshPosters, 250);
+                            setTimeout(refreshPosters, 900);
+                        }
                         if (isTvMode() && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
                             e.preventDefault();
                             if (e.target.blur) e.target.blur();
@@ -932,7 +999,7 @@ class MainActivity : AppCompatActivity() {
                     }, true);
                 }
 
-                // [TV 전용] 검색창 포커스 차단 및 숨김, 좌측 여백 및 필터 숨김
+                // [TV 전용] 검색창 포커스 차단 및 숨김, 좌측 여백 정리
                 function applyTvOnlyCleanup() {
                     var pageEl = document.querySelector('.page');
                     if (pageEl) {
@@ -959,35 +1026,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
                         window.GoldTvBridge.hideKeyboard();
-                    }
-
-                    if (isPlayerRoute() || isSearchRoute()) return;
-
-                    var tvFilterRows = document.querySelectorAll('section.el-container');
-                    for (var r = 0; r < tvFilterRows.length; r++) {
-                        if (tvFilterRows[r].querySelector('.types, .types_') &&
-                            !tvFilterRows[r].querySelector('img, video, iframe') &&
-                            !hasWorkLinks(tvFilterRows[r])) {
-                            hideElement(tvFilterRows[r]);
-                        }
-                    }
-
-                    var allTypeEls = document.querySelectorAll('.types, .types_');
-                    for (var t = 0; t < allTypeEls.length; t++) {
-                        var cur = allTypeEls[t].parentElement;
-                        var stopEl = null;
-                        while (cur && !isRootWrapper(cur)) {
-                            if (cur.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]')) break;
-                            var cTxt = cur.textContent || '';
-                            if (cTxt.indexOf('영화 Movie') !== -1 || cTxt.indexOf('드라마 Drama') !== -1 ||
-                                cTxt.indexOf('예능 Entertainment') !== -1 || cTxt.indexOf('시사 Education') !== -1 ||
-                                cTxt.indexOf('애니메이션 Anime') !== -1) break;
-                            stopEl = cur;
-                            cur = cur.parentElement;
-                        }
-                        if (stopEl) {
-                            hideElement(stopEl);
-                        }
                     }
                 }
 
@@ -1054,6 +1092,9 @@ class MainActivity : AppCompatActivity() {
                             hideElement(links[j]);
                         }
                     }
+
+                    applyCommonFilterCleanup();
+                    refreshPosters();
 
                     if (isTvMode()) {
                         applyTvOnlyCleanup();
