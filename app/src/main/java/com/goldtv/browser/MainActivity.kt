@@ -895,7 +895,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     var token = String(Date.now()) + '_' + Math.random();
                     window._gtvEpisodePlayToken = token;
-                    var delays = [250, 950, 1850, 3100];
+                    var delays = [350, 1000, 1900, 3000, 4200];
                     for (var d = 0; d < delays.length; d++) {
                         (function(delayMs) {
                             setTimeout(function() {
@@ -932,6 +932,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 };
 
+                // 영화 등의 '바로보기' / 재생 진입 버튼 판별
+                function isPlayTriggerButton(targetEl) {
+                    if (!targetEl) return false;
+                    var box = targetEl.closest('button, a, li, div, span') || targetEl;
+                    if (box.closest('header, footer, nav, [data-gtv-hidden="1"]')) return false;
+                    if (box.querySelector('img, video, iframe')) return false;
+                    if (box.children.length > 2) return false;
+
+                    var txt = (box.textContent || '').replace(/\s+/g, '').trim();
+                    if (txt.length === 0 || txt.length > 16) return false;
+
+                    return /^(바로보기|재생|재생하기|시청하기|보러가기|PLAY)$/i.test(txt);
+                }
+
                 function isEpisodeOrLineButton(targetEl) {
                     if (!targetEl || !isPlayerRoute()) return false;
                     var box = targetEl.closest('button, a, li, div, span') || targetEl;
@@ -950,13 +964,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function ensureTvosFocusable() {
-                    if (!isPlayerRoute()) return;
-                    var items = document.querySelectorAll('div, span, li, button');
+                    var items = document.querySelectorAll('div, span, li, button, a');
                     for (var i = 0; i < items.length; i++) {
                         var el = items[i];
                         if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
                         if (el.hasAttribute('tabindex')) continue;
-                        if (isEpisodeOrLineButton(el)) {
+                        if (isEpisodeOrLineButton(el) || isPlayTriggerButton(el)) {
                             el.setAttribute('tabindex', '0');
                         }
                     }
@@ -977,7 +990,7 @@ class MainActivity : AppCompatActivity() {
                             }
                             return;
                         }
-                        if (isEpisodeOrLineButton(e.target)) {
+                        if (isEpisodeOrLineButton(e.target) || isPlayTriggerButton(e.target)) {
                             armPlaybackForSelectedEpisode();
                         } else if (isPlayerRoute() && e.target && e.target.closest('video, iframe, [class*="player"], [id*="player"], button')) {
                             window._gtvStartPlaybackSequence();
@@ -1001,19 +1014,17 @@ class MainActivity : AppCompatActivity() {
                                 }
                                 return;
                             }
-                            if (isPlayerRoute()) {
-                                if (isEpisodeOrLineButton(document.activeElement)) {
-                                    document.activeElement.click();
-                                    armPlaybackForSelectedEpisode();
-                                } else {
-                                    window._gtvToggleRemotePlay();
-                                }
+                            if (isEpisodeOrLineButton(document.activeElement) || isPlayTriggerButton(document.activeElement)) {
+                                document.activeElement.click();
+                                armPlaybackForSelectedEpisode();
+                            } else if (isPlayerRoute()) {
+                                window._gtvToggleRemotePlay();
                             }
                         }
                     }, true);
                 }
 
-                // [TV 전용] 검색창 포커스 차단 및 숨김, 좌측 여백 정리
+                // [TV 전용] 검색창 자체만 포커스 차단 및 숨김, 좌측 여백 정리 (부모 컨테이너 숨김 금지)
                 function applyTvOnlyCleanup() {
                     var pageEl = document.querySelector('.page');
                     if (pageEl) {
@@ -1030,13 +1041,7 @@ class MainActivity : AppCompatActivity() {
                         if (document.activeElement === inp && inp.blur) {
                             inp.blur();
                         }
-                        var box = inp.closest('form, div, section') || inp;
-                        if (!box.querySelector('img, video, iframe, a[href*="PagePlayer"], a[href*="ids="]') &&
-                            (box.textContent || '').trim().length < 80) {
-                            hideElement(box);
-                        } else {
-                            hideElement(inp);
-                        }
+                        hideElement(inp);
                     }
                     if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
                         window.GoldTvBridge.hideKeyboard();
@@ -1069,9 +1074,6 @@ class MainActivity : AppCompatActivity() {
                         '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
                         '배너문의', '대피소', '스포츠분석'
                     ];
-                    if (isTvMode()) {
-                        badKeywords.push('시청기록');
-                    }
 
                     var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
                     for (var i = 0; i < blocks.length; i++) {
@@ -1079,6 +1081,11 @@ class MainActivity : AppCompatActivity() {
                         if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
                         var text = (el.textContent || '').trim();
                         if (text.length > 0 && text.length < 260) {
+                            // TV 전용: '시청기록'은 부모로 올라가지 않고 해당 항목 자체만 숨김
+                            if (isTvMode() && text === '시청기록' && el.children.length <= 1) {
+                                hideElement(el);
+                                continue;
+                            }
                             for (var k = 0; k < badKeywords.length; k++) {
                                 if (text.indexOf(badKeywords[k]) !== -1) {
                                     var target = el;
@@ -1112,9 +1119,8 @@ class MainActivity : AppCompatActivity() {
 
                     if (isTvMode()) {
                         applyTvOnlyCleanup();
-                    }
-
-                    if (isPlayerRoute()) {
+                        ensureTvosFocusable();
+                    } else if (isPlayerRoute()) {
                         ensureTvosFocusable();
                     }
                 }
