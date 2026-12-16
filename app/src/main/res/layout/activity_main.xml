@@ -83,6 +83,11 @@
                 style="@style/TopMenuButton"
                 android:text="검색" />
 
+            <Button
+                android:id="@+id/btnFullscreen"
+                style="@style/TopMenuButton"
+                android:text="전체화면" />
+
         </LinearLayout>
 
         <WebView
