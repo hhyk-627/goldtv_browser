@@ -29,9 +29,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var mainLayout: LinearLayout
+    private lateinit var topBar: LinearLayout
     private lateinit var fullscreenContainer: FrameLayout
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var isCinemaFullscreen: Boolean = false
 
     private lateinit var menuButtons: List<Button>
     private var pendingCategory: String? = null
@@ -60,6 +62,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         mainLayout = findViewById(R.id.mainLayout)
+        topBar = findViewById(R.id.topBar)
         fullscreenContainer = findViewById(R.id.fullscreenContainer)
         webView = findViewById(R.id.webView)
 
@@ -80,6 +83,7 @@ class MainActivity : AppCompatActivity() {
         val btnOtt: Button = findViewById(R.id.btnOtt)
         val btnPastDrama: Button = findViewById(R.id.btnPastDrama)
         val btnSearch: Button = findViewById(R.id.btnSearch)
+        val btnFullscreen: Button = findViewById(R.id.btnFullscreen)
 
         menuButtons = listOf(
             btnHome,
@@ -101,7 +105,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        (menuButtons + btnSearch).forEach { it.onFocusChangeListener = focusListener }
+        (menuButtons + btnSearch + btnFullscreen).forEach { it.onFocusChangeListener = focusListener }
 
         btnHome.setOnClickListener {
             highlightTab(btnHome)
@@ -128,6 +132,10 @@ class MainActivity : AppCompatActivity() {
 
         btnSearch.setOnClickListener {
             triggerPageSearch()
+        }
+
+        btnFullscreen.setOnClickListener {
+            enterVideoFullscreen()
         }
 
         highlightTab(btnHome)
@@ -175,7 +183,6 @@ class MainActivity : AppCompatActivity() {
     private fun triggerPageSearch() {
         val js = """
             (function() {
-                // 1. 숨겨진 상단 헤더의 검색(돋보기) 버튼 먼저 트리거
                 var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
                 if (header) {
                     var icons = header.querySelectorAll('button, a, i, span, svg, div');
@@ -185,7 +192,6 @@ class MainActivity : AppCompatActivity() {
                         var aria = (el.getAttribute('aria-label') || '').toLowerCase();
                         if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1 || el.tagName.toLowerCase() === 'svg') {
                             var rect = el.getBoundingClientRect();
-                            // 오른쪽 돋보기 위치(x > 150) 또는 search 클래스 클릭
                             if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1 || rect.left > 150) {
                                 el.click();
                                 break;
@@ -193,7 +199,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                // 2. 열린 검색 입력창에 포커스
                 setTimeout(function() {
                     var inputs = document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])');
                     for (var i = 0; i < inputs.length; i++) {
@@ -206,6 +211,77 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }, 150);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    // TVOS 리모컨 및 터치 공용 전체화면 진입
+    private fun enterVideoFullscreen() {
+        val js = """
+            (function() {
+                var video = document.querySelector('video');
+                if (video) {
+                    try {
+                        if (video.paused) video.play().catch(function(){});
+                        if (video.webkitEnterFullscreen) {
+                            video.webkitEnterFullscreen();
+                            return "NATIVE_FS";
+                        }
+                        if (video.requestFullscreen) {
+                            video.requestFullscreen();
+                            return "NATIVE_FS";
+                        }
+                    } catch (e) {}
+                }
+
+                // 플레이어 내 전체화면 버튼 탐색 후 클릭
+                var fsBtns = document.querySelectorAll('[class*="fullscreen"], [aria-label*="전체"], [aria-label*="Fullscreen"], [title*="전체"], [title*="Fullscreen"]');
+                for (var i = 0; i < fsBtns.length; i++) {
+                    if (fsBtns[i].offsetParent !== null) {
+                        fsBtns[i].click();
+                        return "BTN_FS";
+                    }
+                }
+
+                // iframe 또는 플레이어 컨테이너 꽉 채우기 모드(시네마 전체화면)
+                var target = video || document.querySelector('iframe[src*="http"], [class*="player"], [id*="player"]');
+                if (target) {
+                    var wrap = target.closest('[class*="player"], [id*="player"], .video-js, .plyr') || target;
+                    wrap.setAttribute('data-gtv-cinema-fs', '1');
+                    document.body.style.overflow = 'hidden';
+                    return "CINEMA_FS";
+                }
+                return "NO_PLAYER";
+            })();
+        """.trimIndent()
+
+        webView.evaluateJavascript(js) { result ->
+            if (result != null && result.contains("NO_PLAYER")) {
+                Toast.makeText(this, "재생 중인 영상 화면에서 전체화면을 눌러주세요", Toast.LENGTH_SHORT).show()
+            } else {
+                isCinemaFullscreen = true
+                topBar.visibility = View.GONE
+                setSystemBarsHidden(true)
+            }
+        }
+    }
+
+    private fun exitCinemaFullscreen() {
+        if (!isCinemaFullscreen) return
+        isCinemaFullscreen = false
+        topBar.visibility = View.VISIBLE
+        setSystemBarsHidden(false)
+        val js = """
+            (function() {
+                if (document.fullscreenElement && document.exitFullscreen) {
+                    document.exitFullscreen().catch(function(){});
+                }
+                var fsEls = document.querySelectorAll('[data-gtv-cinema-fs="1"]');
+                for (var i = 0; i < fsEls.length; i++) {
+                    fsEls[i].removeAttribute('data-gtv-cinema-fs');
+                }
+                document.body.style.overflow = '';
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -234,6 +310,15 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 injectPageEnhancer()
+                webView.postDelayed({ injectPageEnhancer() }, 50)
+                webView.postDelayed({ injectPageEnhancer() }, 150)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                injectPageEnhancer()
+                webView.postDelayed({ injectPageEnhancer() }, 250)
+                webView.postDelayed({ injectPageEnhancer() }, 700)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -242,7 +327,7 @@ class MainActivity : AppCompatActivity() {
                 val category = pendingCategory
                 if (category != null) {
                     pendingCategory = null
-                    webView.postDelayed({ selectSpaCategory(category) }, 600)
+                    webView.postDelayed({ selectSpaCategory(category) }, 400)
                 }
             }
 
@@ -323,39 +408,60 @@ class MainActivity : AppCompatActivity() {
     private fun injectPageEnhancer() {
         val js = """
             (function() {
-                if (!document.getElementById('goldtv-clean-style')) {
-                    var style = document.createElement('style');
-                    style.id = 'goldtv-clean-style';
-                    style.innerHTML = `
-                        [class*="banner"], [id*="banner"],
-                        [class*="popup"], [id*="popup"],
-                        [class*="modal"], [id*="modal"],
-                        [class*="ad-"], [class*="ads"], [id*="ad-"],
-                        a[href*="toto"], a[href*="casino"], a[href*="bet"],
-                        a[target="_blank"],
-                        img[src*=".gif"],
-                        footer, [class*="footer"],
-                        [data-gtv-hidden="1"] {
-                            display: none !important;
-                            visibility: hidden !important;
-                            height: 0 !important;
-                            min-height: 0 !important;
-                            margin: 0 !important;
-                            padding: 0 !important;
-                            overflow: hidden !important;
-                        }
-                        body {
-                            background-color: #121212 !important;
-                            padding-top: 0 !important;
-                            padding-bottom: 12px !important;
-                        }
-                    `;
-                    (document.head || document.documentElement).appendChild(style);
+                function ensureStyle() {
+                    var root = document.head || document.documentElement;
+                    if (!root) return false;
+                    if (!document.getElementById('goldtv-clean-style')) {
+                        var style = document.createElement('style');
+                        style.id = 'goldtv-clean-style';
+                        style.innerHTML = `
+                            header, [class*="header"], [id*="header"],
+                            [class*="navbar"], [class*="nav-bar"],
+                            [class*="topbar"], [class*="top-bar"],
+                            [class*="banner"], [id*="banner"],
+                            [class*="popup"], [id*="popup"],
+                            [class*="modal"], [id*="modal"],
+                            [class*="ad-"], [class*="ads"], [id*="ad-"],
+                            a[href*="toto"], a[href*="casino"], a[href*="bet"],
+                            a[target="_blank"],
+                            img[src*=".gif"],
+                            footer, [class*="footer"],
+                            [data-gtv-hidden="1"] {
+                                display: none !important;
+                                visibility: hidden !important;
+                                height: 0 !important;
+                                min-height: 0 !important;
+                                max-height: 0 !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                                overflow: hidden !important;
+                            }
+                            [data-gtv-cinema-fs="1"] {
+                                position: fixed !important;
+                                top: 0 !important;
+                                left: 0 !important;
+                                width: 100vw !important;
+                                height: 100vh !important;
+                                z-index: 2147483647 !important;
+                                background: #000000 !important;
+                                margin: 0 !important;
+                                padding: 0 !important;
+                            }
+                            html, body {
+                                background-color: #121212 !important;
+                                margin-top: 0 !important;
+                                padding-top: 0 !important;
+                                padding-bottom: 12px !important;
+                            }
+                        `;
+                        root.appendChild(style);
+                    }
+                    return true;
                 }
 
+                ensureStyle();
                 window.open = function() { return null; };
 
-                // 알약 버튼이 흰색(활성 상태)인지 판별
                 function isPillActive(el) {
                     var bg = window.getComputedStyle(el).backgroundColor || '';
                     var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
@@ -371,19 +477,22 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function cleanDom() {
-                    // [수정 1] 햄버거 버튼 + Gold TV 로고 + 검색 아이콘이 있는 사이트 상단 헤더 숨김
-                    var headers = document.querySelectorAll('header, nav, div');
-                    for (var h = 0; h < headers.length; h++) {
-                        var hdr = headers[h];
+                    ensureStyle();
+
+                    // [수정 1] 햄버거 버튼 + Gold TV 로고 + 검색 아이콘 상단 바 즉시 숨김
+                    var topBlocks = document.querySelectorAll('header, nav, div');
+                    for (var h = 0; h < topBlocks.length; h++) {
+                        var hdr = topBlocks[h];
                         if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
                         var rect = hdr.getBoundingClientRect();
-                        if (rect.top >= -5 && rect.top <= 90 && rect.height >= 36 && rect.height <= 90) {
+                        if (rect.height >= 34 && rect.height <= 95 && rect.top >= -5 && rect.top <= 95) {
                             var htmlLower = (hdr.innerHTML || '').toLowerCase();
                             var textNorm = (hdr.innerText || '').replace(/\s+/g, '').toLowerCase();
-                            if (textNorm === 'goldtv' || (htmlLower.indexOf('gold') !== -1 && htmlLower.indexOf('logo') !== -1)) {
+                            if (textNorm === 'goldtv' ||
+                                htmlLower.indexOf('gold') !== -1 ||
+                                (hdr.querySelectorAll('svg').length >= 2 && textNorm.length <= 12)) {
                                 hdr.setAttribute('data-gtv-site-header', '1');
                                 hideElement(hdr);
-                                continue;
                             }
                         }
                     }
@@ -394,7 +503,7 @@ class MainActivity : AppCompatActivity() {
                         var bar = navBars[n];
                         if (bar.getAttribute('data-gtv-hidden') === '1') continue;
                         var t = (bar.innerText || '').replace(/\s+/g, '');
-                        if (t.length > 0 && t.length < 60 &&
+                        if (t.length > 0 && t.length < 70 &&
                             t.indexOf('영화') !== -1 &&
                             t.indexOf('드라마') !== -1 &&
                             t.indexOf('예능') !== -1 &&
@@ -403,7 +512,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // [수정 3] 필터 아이콘/알약 제거 전 '전체' 및 '최신순' 강제 선택 후 숨김
+                    // [수정 3] 필터 행: '전체' 및 '최신순' 자동 선택 후 숨김
                     var buttons = document.querySelectorAll('button, a, li, span, div');
                     for (var b = 0; b < buttons.length; b++) {
                         var btn = buttons[b];
@@ -431,12 +540,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 기존 광고/하단 고정 바 제거
+                    // 광고 및 하단 고정 바 제거
                     var badKeywords = ['배너문의', '대피소', '스포츠분석', '사업자등록번호', '통신판매신고번호'];
                     var nodes = document.querySelectorAll('div, section, nav, ul, p, a, span');
                     for (var i = 0; i < nodes.length; i++) {
                         var el = nodes[i];
-                        if (el.dataset.gtvChecked) continue;
                         var text = (el.innerText || '').trim();
                         if (text.length > 0 && text.length < 160) {
                             for (var k = 0; k < badKeywords.length; k++) {
@@ -448,10 +556,9 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                         var st = window.getComputedStyle(el);
-                        if (st && st.position === 'fixed' && parseInt(st.bottom, 10) <= 20) {
+                        if (st && st.position === 'fixed' && parseInt(st.bottom, 10) <= 20 && el.getAttribute('data-gtv-cinema-fs') !== '1') {
                             hideElement(el);
                         }
-                        el.dataset.gtvChecked = '1';
                     }
 
                     var links = document.querySelectorAll('a[href^="http"]');
@@ -463,24 +570,45 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // [수정 4 - 추정 로직] 상세 페이지 진입 시 최신 회차 자동 선택 및 자동 재생
+                function triggerVideoPlay() {
+                    var videos = document.querySelectorAll('video');
+                    for (var v = 0; v < videos.length; v++) {
+                        if (videos[v].paused) {
+                            videos[v].play().catch(function(){});
+                        }
+                    }
+                    var playBtns = document.querySelectorAll('.vjs-big-play-button, .plyr__control--overlaid, [aria-label*="Play"], [aria-label*="재생"]');
+                    for (var p = 0; p < playBtns.length; p++) {
+                        if (playBtns[p].offsetParent !== null) {
+                            playBtns[p].click();
+                        }
+                    }
+                }
+
+                // [수정 4] 상세 페이지 진입 시 여러 회차 중 최신 회차 자동 선택 및 자동 재생
                 function autoSelectLatestAndPlay() {
-                    var pageKey = location.href + '|' + (document.title || '');
+                    var currentRoute = location.href;
+                    if (window._gtvAutoDoneRoute === currentRoute) return;
+
                     var candidates = document.querySelectorAll('button, a, li, span, div');
                     var bestEpEl = null;
                     var bestEpNum = -1;
+                    var epCount = 0;
 
                     for (var i = 0; i < candidates.length; i++) {
                         var el = candidates[i];
-                        if (el.children.length > 1) continue;
+                        if (el.children.length > 2) continue;
                         if (el.closest('[data-gtv-hidden="1"]')) continue;
-                        var txt = (el.innerText || '').trim();
-                        if (txt.length === 0 || txt.length > 20) continue;
+                        // 메인 목록 카드 내부의 회차 배지('제 5 화')는 제외하고 상세 페이지 회차 버튼만 탐색
+                        if (el.closest('[class*="card"], [class*="poster"], [class*="item"]')) continue;
 
-                        // '제 5 화', '5화', '261215회' 형태만 회차로 인식 (연도 2026 등 오클릭 방지)
-                        var m = txt.match(/^제?\s*(\d{1,6})\s*(화|회)$/);
+                        var txt = (el.innerText || '').trim();
+                        if (txt.length === 0 || txt.length > 24) continue;
+
+                        var m = txt.match(/^제?\s*(\d{1,6})\s*(화|회|부|편)/);
                         if (m) {
                             var num = parseInt(m[1], 10);
+                            epCount++;
                             if (num > bestEpNum) {
                                 bestEpNum = num;
                                 bestEpEl = el;
@@ -488,36 +616,61 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    if (bestEpEl && window._gtvAutoEpKey !== pageKey) {
-                        window._gtvAutoEpKey = pageKey;
-                        if (!isPillActive(bestEpEl)) {
-                            bestEpEl.click();
+                    // '화/회' 글자 없이 숫자 버튼(1, 2, 3...)만 나열된 경우 보조 탐색
+                    if (!bestEpEl && (document.querySelector('video') || document.querySelector('iframe'))) {
+                        for (var j = 0; j < candidates.length; j++) {
+                            var el2 = candidates[j];
+                            if (el2.children.length > 1) continue;
+                            if (el2.closest('[data-gtv-hidden="1"]')) continue;
+                            var txt2 = (el2.innerText || '').trim();
+                            if (/^\d{1,6}$/.test(txt2)) {
+                                var n2 = parseInt(txt2, 10);
+                                if (n2 >= 1990 && n2 <= 2035) continue; // 연도 제외
+                                epCount++;
+                                if (n2 > bestEpNum) {
+                                    bestEpNum = n2;
+                                    bestEpEl = el2;
+                                }
+                            }
                         }
                     }
 
-                    // 비디오 자동 재생 시도
-                    var tryPlay = function() {
-                        var videos = document.querySelectorAll('video');
-                        for (var v = 0; v < videos.length; v++) {
-                            if (videos[v].paused) {
-                                videos[v].play().catch(function(){});
-                            }
+                    if (bestEpEl && epCount >= 1) {
+                        window._gtvAutoDoneRoute = currentRoute;
+                        if (!isPillActive(bestEpEl)) {
+                            bestEpEl.click();
                         }
-                    };
-                    setTimeout(tryPlay, 400);
-                    setTimeout(tryPlay, 1100);
+                        setTimeout(triggerVideoPlay, 350);
+                        setTimeout(triggerVideoPlay, 900);
+                        setTimeout(triggerVideoPlay, 1800);
+                    }
                 }
 
                 cleanDom();
                 autoSelectLatestAndPlay();
+
+                // 초기 렌더링 직후 수십 초 지연 없이 즉시 숨기기 위한 50ms 고속 감시 루프 (6초간)
+                if (!window._gtvFastTimer) {
+                    var ticks = 0;
+                    window._gtvFastTimer = setInterval(function() {
+                        cleanDom();
+                        autoSelectLatestAndPlay();
+                        ticks++;
+                        if (ticks > 120) {
+                            clearInterval(window._gtvFastTimer);
+                            window._gtvFastTimer = null;
+                        }
+                    }, 50);
+                }
 
                 if (!window._goldtvObserver) {
                     window._goldtvObserver = new MutationObserver(function() {
                         cleanDom();
                         autoSelectLatestAndPlay();
                     });
-                    if (document.body) {
-                        window._goldtvObserver.observe(document.body, { childList: true, subtree: true });
+                    var observeTarget = document.documentElement || document.body;
+                    if (observeTarget) {
+                        window._goldtvObserver.observe(observeTarget, { childList: true, subtree: true });
                     }
                 }
             })();
@@ -530,6 +683,8 @@ class MainActivity : AppCompatActivity() {
         fullscreenContainer.removeView(customView)
         fullscreenContainer.visibility = View.GONE
         mainLayout.visibility = View.VISIBLE
+        topBar.visibility = View.VISIBLE
+        isCinemaFullscreen = false
         customView = null
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
@@ -563,6 +718,8 @@ class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (customView != null) {
                     exitFullscreen()
+                } else if (isCinemaFullscreen) {
+                    exitCinemaFullscreen()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
