@@ -86,7 +86,6 @@ class MainActivity : AppCompatActivity() {
         fun tapPlayerIfSilent(normX: Float, normY: Float) {
             runOnUiThread {
                 val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                // 이미 오디오/영상이 재생 중이면 터치하지 않음 (일시정지 방지)
                 if (audioManager.isMusicActive) return@runOnUiThread
                 dispatchCenterTap(normX, normY)
             }
@@ -309,10 +308,7 @@ class MainActivity : AppCompatActivity() {
                         var clickTarget = el.closest('a, button, li') || el;
                         clickTarget.click();
                         window.scrollTo(0, 0);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 100);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 300);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 650);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 1100);
+                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 900);
                         return "CLICKED";
                     }
                 }
@@ -530,9 +526,7 @@ class MainActivity : AppCompatActivity() {
                         var clickTarget = el.closest('a, button, li') || el;
                         clickTarget.click();
                         window.scrollTo(0, 0);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 120);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 350);
-                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 800);
+                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 900);
                         return "CLICKED";
                     }
                 }
@@ -656,7 +650,6 @@ class MainActivity : AppCompatActivity() {
                     return nums !== null && nums.length >= 2;
                 }
 
-                // 최상단 사이트 헤더(≡ 햄버거 + Gold TV + Q 돋보기) 판별
                 function isTopSiteHeader(el) {
                     if (isRootWrapper(el)) return false;
                     if (el.querySelector('video, iframe, input, h1, h2, h3, .types, .types_')) return false;
@@ -670,7 +663,6 @@ class MainActivity : AppCompatActivity() {
                     return el.tagName === 'HEADER' || el.querySelectorAll('svg').length >= 2;
                 }
 
-                // 사이트 자체 카테고리 바(영화 드라마 예능 시사 ...) 판별 (전 페이지 공통)
                 function isSiteCategoryBar(el) {
                     if (isRootWrapper(el)) return false;
                     if (el.querySelector('video, iframe, input, h1, h2, h3, .types, .types_')) return false;
@@ -693,7 +685,6 @@ class MainActivity : AppCompatActivity() {
                 function isProtectedContainer(el) {
                     if (isRootWrapper(el)) return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
-
                     if (isTopSiteHeader(el) || isSiteCategoryBar(el)) return false;
 
                     if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return true;
@@ -741,7 +732,6 @@ class MainActivity : AppCompatActivity() {
                     return null;
                 }
 
-                // 사용자가 회차 또는 라인 버튼을 클릭했을 때만 호출되는 재생 시작 보조기 (TVOS/모바일 공통)
                 function triggerPlayAfterEpisodeClick(sessionToken) {
                     if (window._gtvEpisodePlayToken !== sessionToken) return;
                     ensureIframeAutoplayAttr();
@@ -842,7 +832,6 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 최상단 사이트 헤더 바(≡ 햄버거 + Gold TV + Q 돋보기) 숨김 (전 페이지 공통)
                     var headerCandidates = document.querySelectorAll('header, nav, div');
                     for (var h = 0; h < headerCandidates.length; h++) {
                         var hdr = headerCandidates[h];
@@ -852,7 +841,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 2. 사이트 자체 카테고리 바(영화 드라마 예능 시사 ...) 숨김 (상세/재생/검색 포함 전 페이지 공통)
                     var navCandidates = document.querySelectorAll('nav, ul, div');
                     for (var n = 0; n < navCandidates.length; n++) {
                         var bar = navCandidates[n];
@@ -862,7 +850,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 3. 모든 페이지 하단 사업자정보, 고객센터, 배너문의, 스포츠분석 블록 삭제
                     var badKeywords = [
                         '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
                         '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
@@ -894,7 +881,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 4. 외부 광고 링크 숨김
                     var links = document.querySelectorAll('a[href^="http"]');
                     for (var j = 0; j < links.length; j++) {
                         var href = links[j].href || '';
@@ -903,37 +889,12 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // PagePlayer(상세/재생) 및 PageSearch(검색)에서는 회차·연관영상 보호
                     if (isPlayerRoute()) {
                         ensureTvosFocusable();
                         return;
                     }
                     if (isSearchRoute()) {
                         return;
-                    }
-
-                    // 5. 숨기기 전 미선택(.types) 상태의 '전체' / '최신순'을 먼저 클릭해 선택 확정
-                    var unselectedPills = document.querySelectorAll('.types');
-                    for (var u = 0; u < unselectedPills.length; u++) {
-                        var pill = unselectedPills[u];
-                        var label = (pill.textContent || '').trim();
-                        if (label === '전체' || label === '최신순') {
-                            pill.click();
-                        }
-                    }
-
-                    // 6. 실제 HTML 구조 기반 필터 영역(section.el-container들을 감싸는 필터 컨테이너만) 숨김
-                    var pageRoot = document.querySelector('.page');
-                    if (pageRoot) {
-                        var pageChildren = pageRoot.children;
-                        for (var pc = 0; pc < pageChildren.length; pc++) {
-                            var child = pageChildren[pc];
-                            if (child.querySelector('section.el-container, .types, .types_') &&
-                                !child.querySelector('img, video, iframe, input, h1, h2, h3') &&
-                                !hasWorkLinks(child)) {
-                                hideElement(child);
-                            }
-                        }
                     }
 
                     var filterRows = document.querySelectorAll('section.el-container');
@@ -948,7 +909,6 @@ class MainActivity : AppCompatActivity() {
 
                 window._gtvCleanNow = cleanDom;
 
-                // 플레이어 감지 (상단 '전체화면' 버튼 표시용)
                 function syncPlayerVisibility() {
                     var hasActivePlayer = false;
                     var videos = document.querySelectorAll('video');
