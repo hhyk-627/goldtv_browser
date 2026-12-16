@@ -86,7 +86,8 @@
             <Button
                 android:id="@+id/btnFullscreen"
                 style="@style/TopMenuButton"
-                android:text="전체화면" />
+                android:text="전체화면"
+                android:visibility="gone" />
 
         </LinearLayout>
 
