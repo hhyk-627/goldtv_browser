@@ -669,7 +669,6 @@ class MainActivity : AppCompatActivity() {
                     if (isTopSiteHeader(el)) return false;
 
                     if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return true;
-                    if (el.offsetHeight > 360) return true;
 
                     var txt = el.innerText || '';
                     if (txt.indexOf('연관영상') !== -1 || txt.indexOf('라인') !== -1) {
@@ -705,7 +704,30 @@ class MainActivity : AppCompatActivity() {
                     return el.closest('button, a, li') || el;
                 }
 
-                // 직계 자식이 모두 짧은 필터 버튼(높이 78px 이하, 이미지/제목 없음)으로만 이루어진 행인지 검증
+                function getMaxPillHeight() {
+                    var vw = window.innerWidth || 980;
+                    return Math.max(130, vw * 0.16);
+                }
+
+                // 필터 버튼이 이미 선택된 흰색(#FFFFFF) 상태인지 판별
+                function isPillAlreadySelected(el) {
+                    var nodes = [el];
+                    if (el.parentElement) nodes.push(el.parentElement);
+                    var firstChild = el.firstElementChild;
+                    if (firstChild) nodes.push(firstChild);
+
+                    for (var i = 0; i < nodes.length; i++) {
+                        var bg = window.getComputedStyle(nodes[i]).backgroundColor || '';
+                        var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+                        if (m) {
+                            var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+                            if (r > 230 && g > 230 && b > 230) return true;
+                        }
+                    }
+                    return false;
+                }
+
+                // 직계 자식이 모두 짧은 필터 버튼(이미지/제목 없음)으로만 이루어진 행인지 검증
                 function isPurePillGroup(el) {
                     if (!el || isRootWrapper(el)) return false;
                     if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return false;
@@ -714,16 +736,37 @@ class MainActivity : AppCompatActivity() {
                     var kids = el.children;
                     if (!kids || kids.length < 2) return false;
 
+                    var maxPillH = getMaxPillHeight();
+                    var vw = window.innerWidth || 980;
                     var validCount = 0;
+
                     for (var i = 0; i < kids.length; i++) {
                         var k = kids[i];
-                        if (k.offsetHeight <= 0 || k.offsetHeight > 78) return false;
-                        if (k.offsetWidth > window.innerWidth * 0.65) return false;
                         var kt = (k.innerText || '').trim();
-                        if (kt.length === 0 || kt.length > 18) return false;
+                        if (kt.length === 0) {
+                            // 빈 구분선/인디케이터 요소는 건너뜀
+                            if (k.offsetHeight <= maxPillH) continue;
+                            return false;
+                        }
+                        if (k.offsetHeight <= 0 || k.offsetHeight > maxPillH) return false;
+                        if (k.offsetWidth > vw * 0.65) return false;
+                        if (kt.length > 20) return false;
                         validCount++;
                     }
                     return validCount >= 2;
+                }
+
+                // 필터 행을 감싸는 단일 자식 가로 스크롤 컨테이너까지 함께 숨김
+                function hidePillRowWithEmptyWrapper(row) {
+                    if (!row || isProtectedContainer(row)) return;
+                    var target = row;
+                    var p = row.parentElement;
+                    if (p && !isRootWrapper(p) && !isProtectedContainer(p) &&
+                        p.children.length === 1 &&
+                        p.offsetHeight <= getMaxPillHeight() * 1.35) {
+                        target = p;
+                    }
+                    hideElement(target);
                 }
 
                 function ensureIframeAutoplayAttr() {
@@ -776,7 +819,6 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function armPlaybackForSelectedEpisode() {
-                    // 긴 회차 목록 아래쪽에서 클릭했을 때도 플레이어가 화면에 보이도록 상단으로 복귀
                     window.scrollTo(0, 0);
 
                     var token = String(Date.now()) + '_' + Math.random();
@@ -816,7 +858,7 @@ class MainActivity : AppCompatActivity() {
                     if (box.children.length > 2) return false;
 
                     var rect = box.getBoundingClientRect();
-                    if (rect.width < 18 || rect.width > 280 || rect.height < 16 || rect.height > 90) return false;
+                    if (rect.width < 18 || rect.width > 360 || rect.height < 16 || rect.height > 130) return false;
 
                     var txt = (box.innerText || '').trim();
                     if (txt.length === 0 || txt.length > 28) return false;
@@ -924,7 +966,7 @@ class MainActivity : AppCompatActivity() {
                     for (var n = 0; n < navBars.length; n++) {
                         var bar = navBars[n];
                         if (bar.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(bar)) continue;
-                        if (bar.offsetHeight > 0 && bar.offsetHeight < 85) {
+                        if (bar.offsetHeight > 0 && bar.offsetHeight < 120) {
                             var t = (bar.innerText || '').replace(/\s+/g, '');
                             if (t.length > 0 && t.length < 70 &&
                                 t.indexOf('영화') !== -1 &&
@@ -936,7 +978,21 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 4. [1단계] 필터 줄을 숨기기 전에 모든 '전체' 및 '최신순' 버튼을 먼저 클릭해 기본값 확정
+                    // 4. [1단계] 필터 줄을 숨기기 전 모든 '전체' 및 '최신순' 선택 확정
+                    var maxPillH = getMaxPillHeight();
+                    var selects = document.querySelectorAll('select');
+                    for (var sl = 0; sl < selects.length; sl++) {
+                        var sel = selects[sl];
+                        for (var op = 0; op < sel.options.length; op++) {
+                            var optText = (sel.options[op].text || '').trim();
+                            if ((optText === '전체' || optText.indexOf('최신') !== -1) && sel.selectedIndex !== op) {
+                                sel.selectedIndex = op;
+                                sel.dispatchEvent(new Event('change', { bubbles: true }));
+                                break;
+                            }
+                        }
+                    }
+
                     var routeKey = location.href;
                     var leaves = document.querySelectorAll('button, a, li, span, div');
                     for (var a = 0; a < leaves.length; a++) {
@@ -945,7 +1001,8 @@ class MainActivity : AppCompatActivity() {
                         var pillLabel = (pill.innerText || '').trim();
                         if (pillLabel === '전체' || pillLabel === '최신순') {
                             var clickPill = getClickableTarget(pill);
-                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= 78 &&
+                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= maxPillH &&
+                                !isPillAlreadySelected(clickPill) &&
                                 clickPill.dataset.gtvAppliedRoute !== routeKey) {
                                 clickPill.dataset.gtvAppliedRoute = routeKey;
                                 clickPill.click();
@@ -953,7 +1010,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 5. [2단계] '전체'·'최신순'·'인기순'을 포함한 필터 줄(한국, 2026~2022, 월,화 등) 통째로 숨김
+                    // 5. [2단계] '전체'·'최신순'·'인기순'을 포함한 필터 줄(월,화 / 한국 / 판타지 / 2026 등) 통째로 숨김
                     for (var b = 0; b < leaves.length; b++) {
                         var leaf = leaves[b];
                         if (leaf.children.length > 0) continue;
@@ -963,20 +1020,20 @@ class MainActivity : AppCompatActivity() {
 
                         var targetGroup = null;
                         var cur = leaf.parentElement;
-                        for (var up = 0; up < 4 && cur && !isRootWrapper(cur); up++) {
+                        for (var up = 0; up < 6 && cur && !isRootWrapper(cur); up++) {
                             if (isPurePillGroup(cur)) {
                                 targetGroup = cur;
                             }
                             cur = cur.parentElement;
                         }
                         if (targetGroup) {
-                            hideElement(targetGroup);
+                            hidePillRowWithEmptyWrapper(targetGroup);
                         }
                     }
 
-                    // 6. [3단계] '전체' 텍스트가 없는 상단 보조 필터 줄(포스터 그리드 위쪽 노란색 칩 행) 추가 숨김
+                    // 6. [3단계] '전체' 텍스트가 없는 상단 보조 필터 줄(포스터 위쪽 노란색 칩 행) 추가 숨김
                     var firstPoster = document.querySelector('img:not([src*=".gif"])');
-                    var posterCutoffDocTop = 460;
+                    var posterCutoffDocTop = 900;
                     if (firstPoster && firstPoster.offsetHeight > 60) {
                         var pr = firstPoster.getBoundingClientRect();
                         var pTop = pr.top + (window.scrollY || window.pageYOffset || 0);
@@ -992,7 +1049,7 @@ class MainActivity : AppCompatActivity() {
                         var gr = grp.getBoundingClientRect();
                         var gDocTop = gr.top + (window.scrollY || window.pageYOffset || 0);
                         if (gDocTop < posterCutoffDocTop) {
-                            hideElement(grp);
+                            hidePillRowWithEmptyWrapper(grp);
                         }
                     }
                 }
