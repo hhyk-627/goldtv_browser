@@ -207,12 +207,50 @@ class MainActivity : AppCompatActivity() {
         etSearch.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
+
+        // 사이트 내 검색 입력창도 미리 열어두어 즉시 입력 가능하도록 준비
+        val preOpenJs = """
+            (function() {
+                window._gtvSearchMode = true;
+                var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
+                if (!header) return;
+                header.removeAttribute('data-gtv-hidden');
+                header.style.removeProperty('display');
+                header.style.removeProperty('visibility');
+                header.style.removeProperty('height');
+                header.style.removeProperty('max-height');
+                var hiddenChildren = header.querySelectorAll('[data-gtv-hidden="1"]');
+                for (var i = 0; i < hiddenChildren.length; i++) {
+                    hiddenChildren[i].removeAttribute('data-gtv-hidden');
+                    hiddenChildren[i].style.removeProperty('display');
+                }
+                if (!header.querySelector('input')) {
+                    var svgs = header.querySelectorAll('svg, button, a');
+                    var best = null;
+                    var maxLeft = -1;
+                    for (var k = 0; k < svgs.length; k++) {
+                        var r = svgs[k].getBoundingClientRect();
+                        if (r.width >= 12 && r.width <= 65 && r.height >= 12 && r.height <= 65 && r.left > maxLeft) {
+                            maxLeft = r.left;
+                            best = svgs[k];
+                        }
+                    }
+                    if (best) {
+                        var clickEl = best.closest('button, a, div, span') || best;
+                        if (clickEl === header) clickEl = best;
+                        clickEl.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
+                    }
+                }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(preOpenJs, null)
     }
 
     private fun closeSearchBar() {
         searchBar.visibility = View.GONE
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
+        webView.evaluateJavascript("window._gtvSearchMode = false;", null)
     }
 
     private fun isChosungOnly(text: String): Boolean {
@@ -233,6 +271,7 @@ class MainActivity : AppCompatActivity() {
 
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
+        searchBar.visibility = View.GONE
         btnFullscreen.visibility = View.GONE
 
         val escaped = keyword
@@ -263,42 +302,48 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                function fireClick(el) {
+                function triggerVueClick(el) {
                     if (!el) return;
                     var target = el.closest('button, a, [role="button"]') || el;
+                    if (target.tagName && (target.tagName.toLowerCase() === 'path' || target.tagName.toLowerCase() === 'svg')) {
+                        if (target.parentElement) target = target.parentElement;
+                    }
                     try { target.click(); } catch (e) {}
                     try {
                         target.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
                     } catch (e) {}
                 }
 
-                // 1. 숨겨진 상단 헤더를 잠시 열어 돋보기 버튼 클릭
+                // 1. 숨겨진 상단 헤더를 복원하고 돋보기 아이콘 클릭
                 var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
                 if (header) {
                     unhideTree(header);
-                    var icons = header.querySelectorAll('button, a, svg, i, span, div');
-                    var searchBtn = null;
-                    var maxLeft = -1;
-                    for (var k = 0; k < icons.length; k++) {
-                        var el = icons[k];
-                        var cls = (el.className || '').toString().toLowerCase();
-                        var aria = (el.getAttribute('aria-label') || '').toLowerCase();
-                        if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
-                            searchBtn = el;
-                            break;
+                    if (!header.querySelector('input')) {
+                        var candidates = header.querySelectorAll('button, a, svg, i, span, div');
+                        var searchBtn = null;
+                        var maxLeft = -1;
+                        for (var k = 0; k < candidates.length; k++) {
+                            var el = candidates[k];
+                            if (el === header) continue;
+                            var cls = (el.className || '').toString().toLowerCase();
+                            var aria = (el.getAttribute('aria-label') || '').toLowerCase();
+                            if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
+                                searchBtn = el;
+                                break;
+                            }
+                            var r = el.getBoundingClientRect();
+                            if (r.width >= 12 && r.width <= 65 && r.height >= 12 && r.height <= 65 && r.left > maxLeft) {
+                                maxLeft = r.left;
+                                searchBtn = el;
+                            }
                         }
-                        var r = el.getBoundingClientRect();
-                        if (r.width >= 12 && r.width <= 70 && r.height >= 12 && r.height <= 70 && r.left > maxLeft) {
-                            maxLeft = r.left;
-                            searchBtn = el;
+                        if (searchBtn) {
+                            triggerVueClick(searchBtn);
                         }
-                    }
-                    if (searchBtn) {
-                        fireClick(searchBtn);
                     }
                 }
 
-                // 2. Vue 검색 입력창에 검색어 주입 및 검색 실행 (최대 2회 재시도)
+                // 2. Vue 검색 입력창에 검색어 주입 및 우측 검색 실행 버튼만 정확히 클릭
                 function submitToVueInput(attempt) {
                     var inputs = document.querySelectorAll('input');
                     var targetInput = null;
@@ -314,13 +359,12 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     if (!targetInput) {
-                        if (attempt < 5) {
+                        if (attempt < 6) {
                             setTimeout(function() { submitToVueInput(attempt + 1); }, 180);
                         }
                         return;
                     }
 
-                    // 검색창 및 상위 래퍼가 숨겨지지 않도록 보장
                     var p = targetInput;
                     while (p && p !== document.body) {
                         unhideNode(p);
@@ -328,9 +372,11 @@ class MainActivity : AppCompatActivity() {
                     }
 
                     targetInput.focus();
+                    targetInput.click();
                     var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
                     setter.call(targetInput, query);
 
+                    targetInput.dispatchEvent(new Event('focus', { bubbles: true }));
                     targetInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));
                     targetInput.dispatchEvent(new Event('input', { bubbles: true }));
                     targetInput.dispatchEvent(new Event('compositionend', { bubbles: true }));
@@ -346,32 +392,44 @@ class MainActivity : AppCompatActivity() {
                         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                     }
 
-                    // 입력창 주변의 검색 실행 아이콘/버튼 클릭
-                    var container = targetInput.parentElement;
-                    for (var up = 0; up < 2 && container; up++) {
-                        var btns = container.querySelectorAll('button, a, svg, i, span');
+                    // 입력창 우측의 검색 실행 버튼만 선별 클릭 (좌측 뒤로가기 및 닫기 X 버튼 제외)
+                    var inputRect = targetInput.getBoundingClientRect();
+                    var wrap = targetInput.parentElement;
+                    var submitTarget = null;
+                    var rightmostX = -1;
+
+                    for (var up = 0; up < 3 && wrap && wrap !== document.body; up++) {
+                        var btns = wrap.querySelectorAll('button, a, svg, i, span');
                         for (var s = 0; s < btns.length; s++) {
                             var b = btns[s];
                             if (b === targetInput || b.contains(targetInput)) continue;
-                            var bTxt = (b.innerText || '').trim();
-                            if (bTxt === '' || bTxt === '검색' || b.tagName.toLowerCase() === 'svg' || b.tagName.toLowerCase() === 'button') {
-                                fireClick(b);
+                            var bCls = (b.className || '').toString().toLowerCase();
+                            var bAria = (b.getAttribute('aria-label') || '').toLowerCase();
+                            if (bCls.indexOf('close') !== -1 || bCls.indexOf('clear') !== -1 || bCls.indexOf('back') !== -1 ||
+                                bAria.indexOf('close') !== -1 || bAria.indexOf('clear') !== -1) {
+                                continue;
+                            }
+                            var br = b.getBoundingClientRect();
+                            if (br.width >= 10 && br.height >= 10 && br.left >= inputRect.left) {
+                                if (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 || (b.innerText || '').trim() === '검색') {
+                                    submitTarget = b;
+                                    rightmostX = 99999;
+                                } else if (br.left > rightmostX) {
+                                    rightmostX = br.left;
+                                    submitTarget = b;
+                                }
                             }
                         }
-                        container = container.parentElement;
+                        if (submitTarget) break;
+                        wrap = wrap.parentElement;
                     }
 
-                    // 검색 완료 후 로고 헤더만 다시 숨김 (검색 결과 화면 유지)
-                    setTimeout(function() {
-                        window._gtvSearchMode = false;
-                        if (header && !header.querySelector('input')) {
-                            header.setAttribute('data-gtv-hidden', '1');
-                            header.style.setProperty('display', 'none', 'important');
-                        }
-                    }, 900);
+                    if (submitTarget) {
+                        triggerVueClick(submitTarget);
+                    }
                 }
 
-                setTimeout(function() { submitToVueInput(0); }, 200);
+                setTimeout(function() { submitToVueInput(0); }, 180);
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -390,6 +448,7 @@ class MainActivity : AppCompatActivity() {
     private fun selectSpaCategory(categoryLabel: String) {
         val js = """
             (function() {
+                window._gtvSearchMode = false;
                 var target = "$categoryLabel".replace(/\s+/g, '');
                 var candidates = document.querySelectorAll('a, button, li, span, div');
                 for (var i = 0; i < candidates.length; i++) {
@@ -734,7 +793,7 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 즉시 숨김 (검색 입력창 포함 시 제외)
+                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 즉시 숨김 (검색 중 제외)
                     if (!window._gtvSearchMode) {
                         var topBlocks = document.querySelectorAll('header, nav, div');
                         for (var h = 0; h < topBlocks.length; h++) {
@@ -957,7 +1016,6 @@ class MainActivity : AppCompatActivity() {
                 cleanDom();
                 syncPlayerAndAutoPlay();
 
-                // 첫 설치 및 초기 렌더링 직후 늦게 뜨는 배너/헤더 포착용 4초 단기 루프
                 if (!window._gtvBootTimer) {
                     var bootTicks = 0;
                     window._gtvBootTimer = setInterval(function() {
