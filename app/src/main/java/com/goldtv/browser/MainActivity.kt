@@ -308,6 +308,9 @@ class MainActivity : AppCompatActivity() {
                     if (txt === target) {
                         var clickTarget = el.closest('a, button, li') || el;
                         clickTarget.click();
+                        try {
+                            clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                        } catch (e) {}
                         window.scrollTo(0, 0);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 100);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 300);
@@ -527,7 +530,8 @@ class MainActivity : AppCompatActivity() {
                     if (el.children.length > 2) continue;
                     var txt = (el.innerText || el.textContent || '').replace(/\s+/g, '');
                     if (txt === target) {
-                        (el.closest('a, button, li') || el).click();
+                        var clickTarget = el.closest('a, button, li') || el;
+                        clickTarget.click();
                         window.scrollTo(0, 0);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 120);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 350);
@@ -594,6 +598,10 @@ class MainActivity : AppCompatActivity() {
                                 padding-top: 0 !important;
                                 padding-bottom: 12px !important;
                             }
+                            *:focus {
+                                outline: 2px solid #FFD700 !important;
+                                outline-offset: 1px !important;
+                            }
                         `;
                         root.appendChild(style);
                     }
@@ -656,9 +664,8 @@ class MainActivity : AppCompatActivity() {
 
                     if (isTopSiteHeader(el)) return false;
 
-                    var hasMedia = el.querySelector('img, video, iframe') !== null;
-                    if (hasMedia && el.offsetHeight > 220) return true;
-                    if (el.offsetHeight > 440) return true;
+                    if (el.querySelector('img, video, iframe, h1, h2, h3')) return true;
+                    if (el.offsetHeight > 140) return true;
 
                     var txt = el.innerText || '';
                     if (txt.indexOf('연관영상') !== -1 || txt.indexOf('라인') !== -1) {
@@ -667,22 +674,6 @@ class MainActivity : AppCompatActivity() {
 
                     if (isPlayerRoute() && containsEpisodeTokens(txt)) {
                         return true;
-                    }
-
-                    if (location.href.indexOf('PageSearch') !== -1) {
-                        var r = el.getBoundingClientRect();
-                        var dTop = r.top + (window.scrollY || window.pageYOffset || 0);
-                        if (dTop > 35 && el.querySelector('img:not([src*=".gif"])')) {
-                            return true;
-                        }
-                    }
-
-                    var imgs = el.querySelectorAll('img');
-                    for (var i = 0; i < imgs.length; i++) {
-                        var src = (imgs[i].getAttribute('src') || '').toLowerCase();
-                        if (src.indexOf('.gif') === -1 && imgs[i].offsetHeight > 60) {
-                            return true;
-                        }
                     }
 
                     if (hasSectionHeading(txt)) {
@@ -701,10 +692,7 @@ class MainActivity : AppCompatActivity() {
                     if (isRootWrapper(el)) return;
                     if (el.offsetHeight > 180) return;
                     if (el.querySelectorAll('a').length > 12) return;
-                    var imgs = el.querySelectorAll('img');
-                    for (var i = 0; i < imgs.length; i++) {
-                        if (imgs[i].offsetHeight > 60) return;
-                    }
+                    if (el.querySelector('img, video, iframe, h1, h2, h3')) return;
                     el.setAttribute('data-gtv-hidden', '1');
                     el.style.setProperty('display', 'none', 'important');
                 }
@@ -804,12 +792,24 @@ class MainActivity : AppCompatActivity() {
                     var txt = (box.innerText || '').trim();
                     if (txt.length === 0 || txt.length > 28) return false;
 
-                    // 일반 회차(제 5 화, 56화, EP.5), 순수 숫자(1, 2, 3), 날짜형 회차(16/12/26, 2026-12-16, 12/16), 라인 버튼(라인1)
                     if (/^(?:제\s*)?\d{1,6}\s*(?:화|회|부|편)$|^EP\.?\s*\d{1,6}$/i.test(txt)) return true;
                     if (/^0?\d{1,3}$/.test(txt)) return true;
                     if (/^(?:제\s*)?\d{1,4}[\/\.\-]\d{1,2}(?:[\/\.\-]\d{1,4})?(?:\s*(?:화|회|부|편))?$/.test(txt)) return true;
                     if (/^라인\s*\d*$/i.test(txt)) return true;
                     return false;
+                }
+
+                // TVOS 리모컨 D-pad 포커스 지원 (회차/라인 버튼)
+                function ensureTvosFocusable() {
+                    if (!isPlayerRoute()) return;
+                    var items = document.querySelectorAll('div, span, li');
+                    for (var i = 0; i < items.length; i++) {
+                        var el = items[i];
+                        if (el.hasAttribute('tabindex')) continue;
+                        if (isEpisodeOrLineButton(el)) {
+                            el.setAttribute('tabindex', '0');
+                        }
+                    }
                 }
 
                 if (!window._gtvEpisodeClickListenerAdded) {
@@ -819,6 +819,55 @@ class MainActivity : AppCompatActivity() {
                             armPlaybackForSelectedEpisode();
                         }
                     }, true);
+                    document.addEventListener('keydown', function(e) {
+                        if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23) {
+                            if (isEpisodeOrLineButton(document.activeElement)) {
+                                document.activeElement.click();
+                                armPlaybackForSelectedEpisode();
+                            }
+                        }
+                    }, true);
+                }
+
+                var filterTokens = {
+                    '전체': 1, '최신순': 1, '인기순': 1, '평점순': 1, '조회순': 1, '업데이트순': 1, '개봉순': 1, '추천순': 1,
+                    '월화': 1, '수목': 1, '금토': 1, '토일': 1, '일일': 1, '주말': 1,
+                    '월화드라마': 1, '수목드라마': 1, '금토드라마': 1, '토일드라마': 1, '일일드라마': 1, '주말드라마': 1,
+                    '단막극': 1, '웹드라마': 1,
+                    '월요일': 1, '화요일': 1, '수요일': 1, '목요일': 1, '금요일': 1, '토요일': 1, '일요일': 1,
+                    '넷플릭스': 1, '티빙': 1, '쿠팡플레이': 1, '디즈니+': 1, '디즈니플러스': 1, '웨이브': 1, '왓챠': 1, '유튜브': 1,
+                    '애플TV': 1, '애플TV+': 1, '아마존': 1, '프라임비디오': 1,
+                    'tvN': 1, 'JTBC': 1, 'ENA': 1, 'OCN': 1, 'KBS': 1, 'KBS1': 1, 'KBS2': 1, 'MBC': 1, 'SBS': 1,
+                    '채널A': 1, 'MBN': 1, 'TV조선': 1, 'EBS': 1, 'Mnet': 1,
+                    '스릴러': 1, '액션': 1, '로맨스': 1, '코미디': 1, '로맨틱코미디': 1, '공포': 1, '범죄': 1, 'SF': 1, '판타지': 1,
+                    '미스터리': 1, '멜로': 1, '가족': 1, '사극': 1, '시대극': 1, '의학': 1, '법정': 1, '학원': 1,
+                    '청춘': 1, '휴먼': 1, '모험': 1, '전쟁': 1, '음악': 1, '스포츠': 1,
+                    '다큐멘터리': 1, '다큐': 1, '교양': 1, '토크': 1, '리얼리티': 1, '서바이벌': 1,
+                    '연애': 1, '여행': 1, '음식': 1, '관찰': 1, '버라이어티': 1, '오디션': 1,
+                    '키즈': 1, '더빙': 1, '자막': 1, '극장판': 1, 'TV판': 1, '완결': 1, '방영중': 1, '미방영': 1,
+                    '한국': 1, '미국': 1, '일본': 1, '중국': 1, '영국': 1, '대만': 1, '홍콩': 1, '태국': 1, '프랑스': 1, '캐나다': 1, '독일': 1, '인도': 1, '스페인': 1, '호주': 1, '기타': 1,
+                    '한국어': 1, '영어': 1, '일본어': 1, '중국어': 1, '광동어': 1, '태국어': 1, '스페인어': 1, '프랑스어': 1, '독일어': 1, '힌디어': 1,
+                    '2026': 1, '2025': 1, '2024': 1, '2023': 1, '2022': 1, '2021': 1, '2020': 1, '2019': 1, '2018': 1, '2017': 1, '2016': 1, '2015': 1, '2010년대': 1, '2000년대': 1
+                };
+
+                // 단일 필터 줄 판별 (높이 110px 이하 + 이미지/제목 없음 + 내부 텍스트가 모두 짧은 필터 버튼 2개 이상)
+                function isSingleFilterStrip(el) {
+                    if (!el || isRootWrapper(el)) return false;
+                    if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return false;
+                    if (el.offsetHeight <= 0 || el.offsetHeight > 110) return false;
+
+                    var leafNodes = el.querySelectorAll('*');
+                    var filterCount = 0;
+                    var totalTextCount = 0;
+                    for (var i = 0; i < leafNodes.length; i++) {
+                        if (leafNodes[i].children.length > 0) continue;
+                        var t = (leafNodes[i].innerText || '').trim();
+                        if (!t) continue;
+                        totalTextCount++;
+                        if (t.length > 14) return false;
+                        if (filterTokens[t]) filterCount++;
+                    }
+                    return totalTextCount >= 2 && filterCount >= 2 && (filterCount / totalTextCount) >= 0.6;
                 }
 
                 function cleanDom() {
@@ -874,8 +923,9 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // PagePlayer에서는 회차 목록·라인 선택·연관영상 카드를 보호하기 위해 아래 목록 정리 건너뜀
+                    // PagePlayer에서는 회차 목록·라인 선택·연관영상 카드를 보호하고 리모컨 포커스만 적용
                     if (isPlayerRoute()) {
+                        ensureTvosFocusable();
                         return;
                     }
 
@@ -896,7 +946,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 4. [1단계] 필터 줄을 숨기기 전에 모든 '전체' 및 '최신순' 버튼을 먼저 클릭해 기본값 확정
+                    // 4. [1단계] 필터 줄을 숨기기 전에 각 필터 줄의 '전체' 및 '최신순' 버튼을 먼저 클릭해 기본값 확정
                     var routeKey = location.href;
                     var leaves = document.querySelectorAll('button, a, li, span, div');
                     for (var a = 0; a < leaves.length; a++) {
@@ -905,33 +955,15 @@ class MainActivity : AppCompatActivity() {
                         var pillLabel = (pill.innerText || '').trim();
                         if (pillLabel === '전체' || pillLabel === '최신순') {
                             var clickPill = getClickableTarget(pill);
-                            if (!isProtectedContainer(clickPill) && clickPill.dataset.gtvAppliedRoute !== routeKey) {
+                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= 60 &&
+                                clickPill.dataset.gtvAppliedRoute !== routeKey) {
                                 clickPill.dataset.gtvAppliedRoute = routeKey;
                                 clickPill.click();
                             }
                         }
                     }
 
-                    // 5. [2단계] 모든 메뉴의 필터/편성/OTT/정렬 버튼 줄 영구 숨김
-                    var filterTokens = {
-                        '전체': 1, '최신순': 1, '인기순': 1, '평점순': 1, '조회순': 1, '업데이트순': 1, '개봉순': 1,
-                        '월화': 1, '수목': 1, '금토': 1, '토일': 1, '일일': 1, '주말': 1,
-                        '월화드라마': 1, '수목드라마': 1, '금토드라마': 1, '토일드라마': 1, '일일드라마': 1, '주말드라마': 1,
-                        '단막극': 1, '웹드라마': 1,
-                        '월요일': 1, '화요일': 1, '수요일': 1, '목요일': 1, '금요일': 1, '토요일': 1, '일요일': 1,
-                        '넷플릭스': 1, '티빙': 1, '쿠팡플레이': 1, '디즈니+': 1, '디즈니플러스': 1, '웨이브': 1, '왓챠': 1, '유튜브': 1,
-                        'tvN': 1, 'JTBC': 1, 'ENA': 1, 'OCN': 1, 'KBS': 1, 'MBC': 1, 'SBS': 1, '채널A': 1, 'MBN': 1, 'TV조선': 1,
-                        '스릴러': 1, '액션': 1, '로맨스': 1, '코미디': 1, '공포': 1, '범죄': 1, 'SF': 1, '판타지': 1,
-                        '미스터리': 1, '멜로': 1, '가족': 1, '사극': 1, '시대극': 1, '의학': 1, '법정': 1, '학원': 1,
-                        '청춘': 1, '휴먼': 1, '모험': 1, '전쟁': 1, '음악': 1, '스포츠': 1,
-                        '다큐멘터리': 1, '다큐': 1, '교양': 1, '토크': 1, '리얼리티': 1, '서바이벌': 1,
-                        '연애': 1, '여행': 1, '음식': 1, '관찰': 1, '버라이어티': 1, '오디션': 1,
-                        '키즈': 1, '더빙': 1, '자막': 1, '극장판': 1, 'TV판': 1, '완결': 1, '방영중': 1,
-                        '한국': 1, '미국': 1, '일본': 1, '중국': 1, '영국': 1, '대만': 1, '홍콩': 1, '태국': 1, '프랑스': 1, '캐나다': 1, '기타': 1,
-                        '한국어': 1, '영어': 1, '일본어': 1, '중국어': 1, '광동어': 1, '태국어': 1, '스페인어': 1, '프랑스어': 1,
-                        '2026': 1, '2025': 1, '2024': 1, '2023': 1, '2022': 1, '2021': 1, '2020': 1, '2019': 1, '2018': 1
-                    };
-
+                    // 5. [2단계] 개별 필터/정렬 줄(높이 110px 이하 단일 필터 바)만 안전하게 숨김 (본문 컨테이너 보호)
                     for (var b = 0; b < leaves.length; b++) {
                         var leaf = leaves[b];
                         if (leaf.children.length > 0) continue;
@@ -940,18 +972,14 @@ class MainActivity : AppCompatActivity() {
                         if (!filterTokens[label]) continue;
 
                         var clickTarget = getClickableTarget(leaf);
-                        if (isProtectedContainer(clickTarget)) continue;
+                        if (clickTarget.querySelector('img, video, iframe, h1, h2, h3')) continue;
+                        if (clickTarget.offsetHeight > 60) continue;
 
                         var row = clickTarget.parentElement;
-                        while (row && row.parentElement && !isProtectedContainer(row.parentElement)) {
-                            var p = row.parentElement;
-                            if (p.offsetHeight > 0 && p.offsetHeight <= 420 && !p.querySelector('img')) {
-                                row = p;
-                            } else {
-                                break;
+                        if (row && isSingleFilterStrip(row)) {
+                            if (row.parentElement && isSingleFilterStrip(row.parentElement)) {
+                                row = row.parentElement;
                             }
-                        }
-                        if (row && !isProtectedContainer(row) && !row.querySelector('img') && row.offsetHeight <= 420) {
                             hideElement(row);
                         } else {
                             hideElement(clickTarget);
