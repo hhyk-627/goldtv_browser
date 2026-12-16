@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#121212">
+
+    <LinearLayout
+        android:id="@+id/mainLayout"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- 상단 컨트롤 및 카테고리 바 (터치 & TV 리모컨 D-Pad 공용) -->
+        <LinearLayout
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="#1C1C1E"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp">
+
+            <Button
+                android:id="@+id/btnHome"
+                style="@style/TopMenuButton"
+                android:text="홈" />
+
+            <HorizontalScrollView
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:fadeScrollbars="false"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/categoryContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnMovie"
+                        style="@style/TopMenuButton"
+                        android:text="영화" />
+
+                    <Button
+                        android:id="@+id/btnDrama"
+                        style="@style/TopMenuButton"
+                        android:text="드라마" />
+
+                    <Button
+                        android:id="@+id/btnEntertainment"
+                        style="@style/TopMenuButton"
+                        android:text="예능" />
+
+                    <Button
+                        android:id="@+id/btnCurrentAffairs"
+                        style="@style/TopMenuButton"
+                        android:text="시사" />
+
+                    <Button
+                        android:id="@+id/btnAnime"
+                        style="@style/TopMenuButton"
+                        android:text="애니메이션" />
+
+                    <Button
+                        android:id="@+id/btnOtt"
+                        style="@style/TopMenuButton"
+                        android:text="OTT예능" />
+
+                    <Button
+                        android:id="@+id/btnPastDrama"
+                        style="@style/TopMenuButton"
+                        android:text="지난드라마" />
+
+                </LinearLayout>
+            </HorizontalScrollView>
+
+            <Button
+                android:id="@+id/btnSearch"
+                style="@style/TopMenuButton"
+                android:text="검색" />
+
+        </LinearLayout>
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:focusable="true"
+            android:focusableInTouchMode="true" />
+
+    </LinearLayout>
+
+    <!-- 전체화면 동영상 재생 컨테이너 -->
+    <FrameLayout
+        android:id="@+id/fullscreenContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+
+</FrameLayout>
