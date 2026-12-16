@@ -91,6 +91,47 @@
 
         </LinearLayout>
 
+        <!-- 앱 전용 검색 바 (검색 버튼 클릭 시 표시) -->
+        <LinearLayout
+            android:id="@+id/searchBar"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:background="#262629"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/etSearch"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="#121212"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:hint="작품명 검색 (예: 시그널)"
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:paddingHorizontal="10dp"
+                android:singleLine="true"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#8E8E93"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnDoSearch"
+                style="@style/TopMenuButton"
+                android:text="검색"
+                android:textColor="#FFD700" />
+
+            <Button
+                android:id="@+id/btnCloseSearch"
+                style="@style/TopMenuButton"
+                android:text="닫기" />
+
+        </LinearLayout>
+
         <WebView
             android:id="@+id/webView"
             android:layout_width="match_parent"
