@@ -5,9 +5,12 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Message
+import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -78,6 +81,41 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+
+        @JavascriptInterface
+        fun tapPlayerIfSilent(normX: Float, normY: Float) {
+            runOnUiThread {
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                // 이미 오디오/영상이 재생 중이면 터치하지 않음 (일시정지 방지)
+                if (audioManager.isMusicActive) return@runOnUiThread
+                dispatchCenterTap(normX, normY)
+            }
+        }
+
+        @JavascriptInterface
+        fun togglePlayerTap(normX: Float, normY: Float) {
+            runOnUiThread {
+                dispatchCenterTap(normX, normY)
+            }
+        }
+    }
+
+    private fun dispatchCenterTap(normX: Float, normY: Float) {
+        if (webView.width <= 0 || webView.height <= 0) return
+        val x = webView.width * normX.coerceIn(0.15f, 0.85f)
+        val y = webView.height * normY.coerceIn(0.08f, 0.78f)
+        val downTime = SystemClock.uptimeMillis()
+
+        val downEvent = MotionEvent.obtain(
+            downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0
+        )
+        val upEvent = MotionEvent.obtain(
+            downTime, downTime + 45L, MotionEvent.ACTION_UP, x, y, 0
+        )
+        webView.dispatchTouchEvent(downEvent)
+        webView.dispatchTouchEvent(upEvent)
+        downEvent.recycle()
+        upEvent.recycle()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -274,6 +312,7 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 100);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 300);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 700);
+                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 1200);
                         return "CLICKED";
                     }
                 }
@@ -358,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
-            mediaPlaybackRequiresUserGesture = true
+            mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = false
@@ -492,6 +531,7 @@ class MainActivity : AppCompatActivity() {
                         window.scrollTo(0, 0);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 120);
                         setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 350);
+                        setTimeout(function() { if (window._gtvCleanNow) window._gtvCleanNow(); }, 800);
                         return "CLICKED";
                     }
                 }
@@ -574,6 +614,14 @@ class MainActivity : AppCompatActivity() {
                     return false;
                 }
 
+                function hasSectionHeading(txt) {
+                    return txt.indexOf('영화 Movie') !== -1 ||
+                           txt.indexOf('드라마 Drama') !== -1 ||
+                           txt.indexOf('예능 Entertainment') !== -1 ||
+                           txt.indexOf('시사 Education') !== -1 ||
+                           txt.indexOf('애니메이션 Anime') !== -1;
+                }
+
                 function containsEpisodeTokens(txt) {
                     if (!txt) return false;
                     if (/(?:제\s*)?\d+\s*(?:화|회|부|편)|EP\.?\s*\d+/i.test(txt)) return true;
@@ -588,9 +636,7 @@ class MainActivity : AppCompatActivity() {
                     var txt = (el.innerText || '').trim();
                     if (txt.indexOf('연관영상') !== -1 ||
                         txt.indexOf('라인') !== -1 ||
-                        txt.indexOf('Movie') !== -1 || txt.indexOf('Drama') !== -1 ||
-                        txt.indexOf('Entertainment') !== -1 || txt.indexOf('Education') !== -1 ||
-                        txt.indexOf('Anime') !== -1) {
+                        hasSectionHeading(txt)) {
                         return false;
                     }
                     if (containsEpisodeTokens(txt)) return false;
@@ -610,7 +656,9 @@ class MainActivity : AppCompatActivity() {
 
                     if (isTopSiteHeader(el)) return false;
 
-                    if (el.offsetHeight > 280) return true;
+                    var hasMedia = el.querySelector('img, video, iframe') !== null;
+                    if (hasMedia && el.offsetHeight > 220) return true;
+                    if (el.offsetHeight > 440) return true;
 
                     var txt = el.innerText || '';
                     if (txt.indexOf('연관영상') !== -1 || txt.indexOf('라인') !== -1) {
@@ -637,9 +685,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    if (txt.indexOf('Movie') !== -1 || txt.indexOf('Drama') !== -1 ||
-                        txt.indexOf('Entertainment') !== -1 || txt.indexOf('Education') !== -1 ||
-                        txt.indexOf('Anime') !== -1) {
+                    if (hasSectionHeading(txt)) {
                         return true;
                     }
                     return false;
@@ -663,22 +709,116 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
-                function isFilterPillActive(el) {
-                    var cur = el;
-                    for (var d = 0; d < 3 && cur; d++) {
-                        var bg = window.getComputedStyle(cur).backgroundColor || '';
-                        var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-                        if (m) {
-                            var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
-                            if (r > 220 && g > 220 && b > 220) return true;
+                function getClickableTarget(el) {
+                    return el.closest('button, a, li') || el;
+                }
+
+                function ensureIframeAutoplayAttr() {
+                    var iframes = document.querySelectorAll('iframe');
+                    for (var f = 0; f < iframes.length; f++) {
+                        var ifr = iframes[f];
+                        if (ifr.offsetWidth > 180 && ifr.offsetHeight > 120) {
+                            var allow = ifr.getAttribute('allow') || '';
+                            if (allow.indexOf('autoplay') === -1) {
+                                ifr.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+                            }
                         }
-                        cur = cur.parentElement;
                     }
+                }
+
+                function getPlayerIframeCenterNorm() {
+                    var iframes = document.querySelectorAll('iframe');
+                    for (var f = 0; f < iframes.length; f++) {
+                        if (iframes[f].offsetWidth > 180 && iframes[f].offsetHeight > 120) {
+                            var r = iframes[f].getBoundingClientRect();
+                            if (r.width > 0 && r.height > 0 && window.innerWidth > 0 && window.innerHeight > 0) {
+                                return {
+                                    x: (r.left + r.width / 2) / window.innerWidth,
+                                    y: (r.top + r.height / 2) / window.innerHeight
+                                };
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                // 사용자가 회차 또는 라인 버튼을 클릭했을 때만 호출되는 재생 시작 보조기 (TVOS/모바일 공통)
+                function triggerPlayAfterEpisodeClick(sessionToken) {
+                    if (window._gtvEpisodePlayToken !== sessionToken) return;
+                    ensureIframeAutoplayAttr();
+
+                    var videos = document.querySelectorAll('video');
+                    for (var v = 0; v < videos.length; v++) {
+                        if (videos[v].offsetWidth > 120 && videos[v].offsetHeight > 80) {
+                            if (!videos[v].paused && videos[v].currentTime > 0.2) return;
+                            videos[v].play().catch(function() {});
+                            return;
+                        }
+                    }
+
+                    var center = getPlayerIframeCenterNorm();
+                    if (center && window.GoldTvBridge && window.GoldTvBridge.tapPlayerIfSilent) {
+                        window.GoldTvBridge.tapPlayerIfSilent(center.x, center.y);
+                    }
+                }
+
+                function armPlaybackForSelectedEpisode() {
+                    var token = String(Date.now()) + '_' + Math.random();
+                    window._gtvEpisodePlayToken = token;
+                    var delays = [1100, 2200, 3400, 4600];
+                    for (var d = 0; d < delays.length; d++) {
+                        (function(delayMs) {
+                            setTimeout(function() {
+                                triggerPlayAfterEpisodeClick(token);
+                            }, delayMs);
+                        })(delays[d]);
+                    }
+                }
+
+                window._gtvToggleRemotePlay = function() {
+                    var v = document.querySelector('video');
+                    if (v) {
+                        if (v.paused) {
+                            v.play().catch(function(){});
+                        } else {
+                            v.pause();
+                        }
+                        return;
+                    }
+                    var center = getPlayerIframeCenterNorm();
+                    if (center && window.GoldTvBridge && window.GoldTvBridge.togglePlayerTap) {
+                        window.GoldTvBridge.togglePlayerTap(center.x, center.y);
+                    }
+                };
+
+                function isEpisodeOrLineButton(targetEl) {
+                    if (!targetEl || !isPlayerRoute()) return false;
+                    var box = targetEl.closest('button, a, li, div, span') || targetEl;
+                    if (box.closest('header, footer, nav')) return false;
+                    if (box.querySelector('img, video, iframe')) return false;
+                    if (box.children.length > 2) return false;
+
+                    var rect = box.getBoundingClientRect();
+                    if (rect.width < 18 || rect.width > 280 || rect.height < 16 || rect.height > 90) return false;
+
+                    var txt = (box.innerText || '').trim();
+                    if (txt.length === 0 || txt.length > 28) return false;
+
+                    // 일반 회차(제 5 화, 56화, EP.5), 순수 숫자(1, 2, 3), 날짜형 회차(16/12/26, 2026-12-16, 12/16), 라인 버튼(라인1)
+                    if (/^(?:제\s*)?\d{1,6}\s*(?:화|회|부|편)$|^EP\.?\s*\d{1,6}$/i.test(txt)) return true;
+                    if (/^0?\d{1,3}$/.test(txt)) return true;
+                    if (/^(?:제\s*)?\d{1,4}[\/\.\-]\d{1,2}(?:[\/\.\-]\d{1,4})?(?:\s*(?:화|회|부|편))?$/.test(txt)) return true;
+                    if (/^라인\s*\d*$/i.test(txt)) return true;
                     return false;
                 }
 
-                function getClickableTarget(el) {
-                    return el.closest('button, a, li') || el;
+                if (!window._gtvEpisodeClickListenerAdded) {
+                    window._gtvEpisodeClickListenerAdded = true;
+                    document.addEventListener('click', function(e) {
+                        if (isEpisodeOrLineButton(e.target)) {
+                            armPlaybackForSelectedEpisode();
+                        }
+                    }, true);
                 }
 
                 function cleanDom() {
@@ -756,17 +896,42 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 4. 모든 메뉴에서 필터 줄(전체, 스릴러, 액션, 한국, 미국, 한국어, 영어, 2026, 2025 등) 및 정렬 줄 숨김
+                    // 4. [1단계] 필터 줄을 숨기기 전에 모든 '전체' 및 '최신순' 버튼을 먼저 클릭해 기본값 확정
+                    var routeKey = location.href;
+                    var leaves = document.querySelectorAll('button, a, li, span, div');
+                    for (var a = 0; a < leaves.length; a++) {
+                        var pill = leaves[a];
+                        if (pill.children.length > 0) continue;
+                        var pillLabel = (pill.innerText || '').trim();
+                        if (pillLabel === '전체' || pillLabel === '최신순') {
+                            var clickPill = getClickableTarget(pill);
+                            if (!isProtectedContainer(clickPill) && clickPill.dataset.gtvAppliedRoute !== routeKey) {
+                                clickPill.dataset.gtvAppliedRoute = routeKey;
+                                clickPill.click();
+                            }
+                        }
+                    }
+
+                    // 5. [2단계] 모든 메뉴의 필터/편성/OTT/정렬 버튼 줄 영구 숨김
                     var filterTokens = {
-                        '전체': 1, '최신순': 1, '인기순': 1, '평점순': 1, '조회순': 1,
+                        '전체': 1, '최신순': 1, '인기순': 1, '평점순': 1, '조회순': 1, '업데이트순': 1, '개봉순': 1,
+                        '월화': 1, '수목': 1, '금토': 1, '토일': 1, '일일': 1, '주말': 1,
+                        '월화드라마': 1, '수목드라마': 1, '금토드라마': 1, '토일드라마': 1, '일일드라마': 1, '주말드라마': 1,
+                        '단막극': 1, '웹드라마': 1,
+                        '월요일': 1, '화요일': 1, '수요일': 1, '목요일': 1, '금요일': 1, '토요일': 1, '일요일': 1,
+                        '넷플릭스': 1, '티빙': 1, '쿠팡플레이': 1, '디즈니+': 1, '디즈니플러스': 1, '웨이브': 1, '왓챠': 1, '유튜브': 1,
+                        'tvN': 1, 'JTBC': 1, 'ENA': 1, 'OCN': 1, 'KBS': 1, 'MBC': 1, 'SBS': 1, '채널A': 1, 'MBN': 1, 'TV조선': 1,
                         '스릴러': 1, '액션': 1, '로맨스': 1, '코미디': 1, '공포': 1, '범죄': 1, 'SF': 1, '판타지': 1,
-                        '한국': 1, '미국': 1, '일본': 1, '중국': 1, '영국': 1,
-                        '한국어': 1, '영어': 1, '일본어': 1, '중국어': 1,
-                        '2026': 1, '2025': 1, '2024': 1, '2023': 1
+                        '미스터리': 1, '멜로': 1, '가족': 1, '사극': 1, '시대극': 1, '의학': 1, '법정': 1, '학원': 1,
+                        '청춘': 1, '휴먼': 1, '모험': 1, '전쟁': 1, '음악': 1, '스포츠': 1,
+                        '다큐멘터리': 1, '다큐': 1, '교양': 1, '토크': 1, '리얼리티': 1, '서바이벌': 1,
+                        '연애': 1, '여행': 1, '음식': 1, '관찰': 1, '버라이어티': 1, '오디션': 1,
+                        '키즈': 1, '더빙': 1, '자막': 1, '극장판': 1, 'TV판': 1, '완결': 1, '방영중': 1,
+                        '한국': 1, '미국': 1, '일본': 1, '중국': 1, '영국': 1, '대만': 1, '홍콩': 1, '태국': 1, '프랑스': 1, '캐나다': 1, '기타': 1,
+                        '한국어': 1, '영어': 1, '일본어': 1, '중국어': 1, '광동어': 1, '태국어': 1, '스페인어': 1, '프랑스어': 1,
+                        '2026': 1, '2025': 1, '2024': 1, '2023': 1, '2022': 1, '2021': 1, '2020': 1, '2019': 1, '2018': 1
                     };
 
-                    var now = Date.now();
-                    var leaves = document.querySelectorAll('button, a, li, span, div');
                     for (var b = 0; b < leaves.length; b++) {
                         var leaf = leaves[b];
                         if (leaf.children.length > 0) continue;
@@ -777,30 +942,16 @@ class MainActivity : AppCompatActivity() {
                         var clickTarget = getClickableTarget(leaf);
                         if (isProtectedContainer(clickTarget)) continue;
 
-                        if (label === '전체') {
-                            var lastAll = parseInt(clickTarget.dataset.gtvAllTs || '0', 10);
-                            if (!isFilterPillActive(clickTarget) && now - lastAll > 500) {
-                                clickTarget.dataset.gtvAllTs = String(now);
-                                clickTarget.click();
-                            }
-                        } else if (label === '최신순') {
-                            var lastLat = parseInt(clickTarget.dataset.gtvLatestTs || '0', 10);
-                            if (!isFilterPillActive(clickTarget) && now - lastLat > 500) {
-                                clickTarget.dataset.gtvLatestTs = String(now);
-                                clickTarget.click();
-                            }
-                        }
-
                         var row = clickTarget.parentElement;
                         while (row && row.parentElement && !isProtectedContainer(row.parentElement)) {
                             var p = row.parentElement;
-                            if (p.offsetHeight > 0 && p.offsetHeight <= 240 && !p.querySelector('img')) {
+                            if (p.offsetHeight > 0 && p.offsetHeight <= 420 && !p.querySelector('img')) {
                                 row = p;
                             } else {
                                 break;
                             }
                         }
-                        if (row && !isProtectedContainer(row) && !row.querySelector('img') && row.offsetHeight <= 240) {
+                        if (row && !isProtectedContainer(row) && !row.querySelector('img') && row.offsetHeight <= 420) {
                             hideElement(row);
                         } else {
                             hideElement(clickTarget);
@@ -810,7 +961,7 @@ class MainActivity : AppCompatActivity() {
 
                 window._gtvCleanNow = cleanDom;
 
-                // 플레이어 감지 (상단 '전체화면' 버튼 표시용 — 자동재생은 실행하지 않음)
+                // 플레이어 감지 (상단 '전체화면' 버튼 표시용)
                 function syncPlayerVisibility() {
                     var hasActivePlayer = false;
                     var videos = document.querySelectorAll('video');
@@ -917,7 +1068,7 @@ class MainActivity : AppCompatActivity() {
         when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 webView.evaluateJavascript(
-                    "var v=document.querySelector('video'); if(v){ v.paused ? v.play() : v.pause(); }",
+                    "if (window._gtvToggleRemotePlay) { window._gtvToggleRemotePlay(); }",
                     null
                 )
                 return true
