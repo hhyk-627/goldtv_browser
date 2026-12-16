@@ -84,7 +84,7 @@ class MainActivity : AppCompatActivity() {
         fun tapRightMagnifier(normX: Float, normY: Float) {
             runOnUiThread {
                 if (webView.width <= 0 || webView.height <= 0) return@runOnUiThread
-                // 우측 끝 돋보기 영역(78%~98%)만 터치하여 좌측 햄버거 메뉴 오작동 원천 차단
+                // 우측 끝(78%~98%) 돋보기 위치만 터치해 좌측 햄버거 메뉴 오작동 원천 차단
                 val x = webView.width * normX.coerceIn(0.78f, 0.98f)
                 val y = webView.height * normY.coerceIn(0.005f, 0.95f)
                 val downTime = SystemClock.uptimeMillis()
@@ -235,8 +235,8 @@ class MainActivity : AppCompatActivity() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
 
-        // 상단 '검색' 버튼을 누르는 즉시 0ms 완전 투명 상태로 사이트 돋보기 선행 호출
-        prepareSiteSearchSilently()
+        // 상단 '검색' 버튼 터치 즉시 투명 상태로 사이트 돋보기 호출
+        triggerSiteSearchOpener()
     }
 
     private fun closeSearchBar() {
@@ -255,7 +255,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun prepareSiteSearchSilently() {
+    private fun triggerSiteSearchOpener() {
         val js = """
             (function() {
                 window._gtvSearchMode = true;
@@ -263,32 +263,23 @@ class MainActivity : AppCompatActivity() {
                     document.body.setAttribute('data-gtv-searching', '1');
                 }
 
-                var inputs = document.querySelectorAll('input');
-                for (var i = 0; i < inputs.length; i++) {
-                    var t = (inputs[i].type || 'text').toLowerCase();
+                // 이미 검색 입력창이 DOM에 있으면 추가 클릭 불필요
+                var existingInputs = document.querySelectorAll('input');
+                for (var i = 0; i < existingInputs.length; i++) {
+                    var t = (existingInputs[i].type || 'text').toLowerCase();
                     if (t !== 'hidden' && t !== 'checkbox' && t !== 'radio' && t !== 'button' && t !== 'submit') {
-                        return "ALREADY_READY";
+                        return "INPUT_EXISTS";
                     }
                 }
 
                 var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
-                if (!header) {
-                    var all = document.querySelectorAll('header, nav, div');
-                    for (var h = 0; h < all.length; h++) {
-                        var txt = (all[h].innerText || '').replace(/\s+/g, '').toLowerCase();
-                        if (txt.indexOf('goldtv') !== -1 && txt.length <= 35) {
-                            header = all[h];
-                            header.setAttribute('data-gtv-site-header', '1');
-                            break;
-                        }
-                    }
-                }
-
                 if (!header) return "NO_HEADER";
 
-                header.setAttribute('data-gtv-ghost-header', '1');
+                // 투명(opacity: 0) 상태에서만 좌표를 계산해 우측 끝 돋보기 클릭 후 즉시 다시 숨김
+                var chain = [];
                 var p = header;
                 while (p && p !== document.body && p !== document.documentElement && p.id !== 'app') {
+                    chain.push(p);
                     p.removeAttribute('data-gtv-hidden');
                     p.style.removeProperty('display');
                     p.style.removeProperty('visibility');
@@ -303,47 +294,60 @@ class MainActivity : AppCompatActivity() {
                 header.style.setProperty('width', '100%', 'important');
                 header.style.setProperty('z-index', '9999', 'important');
 
-                var icons = header.querySelectorAll('button, a, svg, img, i, span, div');
-                var rightMostEl = null;
+                var candidates = header.querySelectorAll('button, a, svg, img, i, span, div');
+                var rightIcon = null;
                 var maxRight = -1;
-                for (var k = 0; k < icons.length; k++) {
-                    var r = icons[k].getBoundingClientRect();
+                for (var k = 0; k < candidates.length; k++) {
+                    var r = candidates[k].getBoundingClientRect();
                     var cx = r.left + r.width / 2;
-                    if (cx > window.innerWidth * 0.78 && r.width >= 10 && r.width <= 75 && r.height >= 10 && r.height <= 75) {
+                    if (cx > window.innerWidth * 0.72 && r.width >= 8 && r.width <= 80 && r.height >= 8 && r.height <= 80) {
                         if (r.right > maxRight) {
                             maxRight = r.right;
-                            rightMostEl = icons[k];
+                            rightIcon = candidates[k];
                         }
                     }
                 }
 
-                if (rightMostEl) {
-                    var clickTarget = rightMostEl.closest('button, a, div, span') || rightMostEl;
-                    try { clickTarget.click(); } catch (e) {}
+                var normX = 0.93;
+                var normY = 0.04;
+                if (rightIcon && window.innerWidth > 0 && window.innerHeight > 0) {
+                    var rr = rightIcon.getBoundingClientRect();
+                    normX = (rr.left + rr.width / 2) / window.innerWidth;
+                    normY = (rr.top + rr.height / 2) / window.innerHeight;
+                    var clickEl = rightIcon.closest('button, a, div, span') || rightIcon;
+                    try { clickEl.click(); } catch (e) {}
+                    try {
+                        clickEl.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                    } catch (e) {}
                 }
 
+                // 동기 프레임 안에서 헤더를 즉시 다시 display: none 처리 (화면 노출 0ms)
+                header.style.removeProperty('opacity');
+                header.style.removeProperty('position');
+                header.style.removeProperty('top');
+                header.style.removeProperty('left');
+                header.style.removeProperty('width');
+                header.style.removeProperty('z-index');
+                header.setAttribute('data-gtv-hidden', '1');
+                header.style.setProperty('display', 'none', 'important');
+
+                // DOM click만으로 입력창이 열리지 않은 경우에만 우측 돋보기 좌표 터치 보조 실행
                 setTimeout(function() {
-                    var opened = false;
-                    var checkInputs = document.querySelectorAll('input');
-                    for (var c = 0; c < checkInputs.length; c++) {
-                        var ct = (checkInputs[c].type || 'text').toLowerCase();
+                    var hasInput = false;
+                    var check = document.querySelectorAll('input');
+                    for (var c = 0; c < check.length; c++) {
+                        var ct = (check[c].type || 'text').toLowerCase();
                         if (ct !== 'hidden' && ct !== 'checkbox' && ct !== 'radio' && ct !== 'button' && ct !== 'submit') {
-                            opened = true;
+                            hasInput = true;
                             break;
                         }
                     }
-                    if (!opened && window.innerWidth > 0 && window.innerHeight > 0) {
-                        var hRect = header.getBoundingClientRect();
-                        var magRect = rightMostEl ? rightMostEl.getBoundingClientRect() : null;
-                        var tx = magRect ? (magRect.left + magRect.width / 2) : (window.innerWidth - 26);
-                        var ty = magRect ? (magRect.top + magRect.height / 2) : (hRect.top + Math.max(hRect.height, 44) / 2);
-                        if (ty > 0 && window.GoldTvBridge && window.GoldTvBridge.tapRightMagnifier) {
-                            window.GoldTvBridge.tapRightMagnifier(tx / window.innerWidth, ty / window.innerHeight);
-                        }
+                    if (!hasInput && window.GoldTvBridge && window.GoldTvBridge.tapRightMagnifier) {
+                        window.GoldTvBridge.tapRightMagnifier(normX, normY);
                     }
-                }, 90);
+                }, 70);
 
-                return "PREPARING";
+                return "TRIGGERED";
             })();
         """.trimIndent()
 
@@ -371,7 +375,7 @@ class MainActivity : AppCompatActivity() {
         searchBar.visibility = View.GONE
         btnFullscreen.visibility = View.GONE
 
-        prepareSiteSearchSilently()
+        triggerSiteSearchOpener()
         webView.postDelayed({ submitKeywordToSiteInput(keyword, 0) }, 140)
     }
 
@@ -399,17 +403,18 @@ class MainActivity : AppCompatActivity() {
                     return "WAIT";
                 }
 
-                // 사이트 자체 검색 바 컨테이너도 즉시 투명 잠금하여 TVOS에서도 잔상 0ms 보장
+                // 이전에 숨겨진 검색창이라도 투명(opacity: 0) 상태로 값 주입 가능하게 일시 해제
                 var barWrap = targetInput.parentElement;
-                while (barWrap && barWrap.parentElement && barWrap.parentElement !== document.body && barWrap.parentElement.id !== 'app') {
-                    if (barWrap.parentElement.offsetHeight > 0 && barWrap.parentElement.offsetHeight < 120) {
-                        barWrap = barWrap.parentElement;
-                    } else {
-                        break;
+                while (barWrap && barWrap !== document.body && barWrap !== document.documentElement && barWrap.id !== 'app') {
+                    barWrap.removeAttribute('data-gtv-hidden');
+                    barWrap.style.removeProperty('display');
+                    barWrap.style.removeProperty('visibility');
+                    barWrap.style.removeProperty('height');
+                    barWrap.style.removeProperty('max-height');
+                    if (barWrap.offsetHeight > 0 && barWrap.offsetHeight < 120) {
+                        barWrap.setAttribute('data-gtv-ghost-search', '1');
                     }
-                }
-                if (barWrap && barWrap.offsetHeight < 120) {
-                    barWrap.setAttribute('data-gtv-ghost-header', '1');
+                    barWrap = barWrap.parentElement;
                 }
 
                 targetInput.focus();
@@ -428,13 +433,17 @@ class MainActivity : AppCompatActivity() {
 
                 var form = targetInput.closest('form');
                 if (form) {
+                    try {
+                        if (form.requestSubmit) form.requestSubmit();
+                    } catch (e) {}
                     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                 }
 
+                // 입력창 우측의 검색 실행 버튼 보조 클릭 (닫기/초기화 X 버튼 제외)
                 var inputRect = targetInput.getBoundingClientRect();
                 var wrap = targetInput.parentElement;
-                for (var up = 0; up < 2 && wrap && wrap !== document.body; up++) {
-                    var btns = wrap.querySelectorAll('button, a');
+                for (var up = 0; up < 3 && wrap && wrap !== document.body; up++) {
+                    var btns = wrap.querySelectorAll('button, a, svg, img, span');
                     for (var s = 0; s < btns.length; s++) {
                         var b = btns[s];
                         if (b === targetInput || b.contains(targetInput)) continue;
@@ -445,23 +454,27 @@ class MainActivity : AppCompatActivity() {
                             continue;
                         }
                         var br = b.getBoundingClientRect();
-                        if (br.left >= inputRect.left &&
-                            (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 || (b.innerText || '').trim() === '검색')) {
-                            try { b.click(); } catch (e) {}
+                        if (br.left >= inputRect.left && br.width > 0 &&
+                            (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 ||
+                             (b.innerText || '').trim() === '검색' || b.tagName === 'BUTTON')) {
+                            var clickBtn = b.closest('button, a') || b;
+                            try { clickBtn.click(); } catch (e) {}
                             break;
                         }
                     }
                     wrap = wrap.parentElement;
                 }
 
-                // 대기 지연 없이 즉시 검색 모드 종료 및 상단 바 display: none 처리
-                window._gtvSearchMode = false;
-                if (document.body) {
-                    document.body.removeAttribute('data-gtv-searching');
-                }
-                if (window._gtvCleanNow) {
-                    window._gtvCleanNow();
-                }
+                // 검색 실행 직후 상단 입력바 숨김 처리 및 검색 모드 종료
+                setTimeout(function() {
+                    window._gtvSearchMode = false;
+                    if (document.body) {
+                        document.body.removeAttribute('data-gtv-searching');
+                    }
+                    if (window._gtvCleanNow) {
+                        window._gtvCleanNow();
+                    }
+                }, 120);
 
                 return "SUBMITTED";
             })();
@@ -469,7 +482,10 @@ class MainActivity : AppCompatActivity() {
 
         webView.evaluateJavascript(js) { result ->
             if (result == null || result.contains("WAIT")) {
-                if (attempt < 12) {
+                if (attempt < 14) {
+                    if (attempt == 3 || attempt == 7) {
+                        triggerSiteSearchOpener()
+                    }
                     webView.postDelayed({ submitKeywordToSiteInput(keyword, attempt + 1) }, 140)
                 }
             }
@@ -757,21 +773,23 @@ class MainActivity : AppCompatActivity() {
                             [data-gtv-hidden="1"] {
                                 display: none !important;
                                 visibility: hidden !important;
+                                opacity: 0 !important;
                                 height: 0 !important;
                                 min-height: 0 !important;
                                 max-height: 0 !important;
                                 margin: 0 !important;
                                 padding: 0 !important;
                                 overflow: hidden !important;
+                                pointer-events: none !important;
                             }
-                            /* 검색 동작 중 상단 헤더/입력바는 GPU 렌더링 단계에서 0ms 완전 투명화 */
                             body[data-gtv-searching="1"] header,
                             body[data-gtv-searching="1"] [data-gtv-site-header="1"],
-                            body[data-gtv-searching="1"] [data-gtv-ghost-header="1"],
-                            body[data-gtv-searching="1"] [data-gtv-ghost-header="1"] *,
-                            [data-gtv-ghost-header="1"],
-                            [data-gtv-ghost-header="1"] * {
+                            body[data-gtv-searching="1"] [data-gtv-ghost-search="1"],
+                            body[data-gtv-searching="1"] [data-gtv-ghost-search="1"] *,
+                            [data-gtv-ghost-search="1"],
+                            [data-gtv-ghost-search="1"] * {
                                 opacity: 0 !important;
+                                pointer-events: none !important;
                             }
                             [data-gtv-cinema-fs="1"] {
                                 position: fixed !important;
@@ -809,13 +827,13 @@ class MainActivity : AppCompatActivity() {
                     if (el.parentElement && el.parentElement.id === 'app') return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
                     if (el.querySelector('video, iframe')) return true;
-                    // 검색 입력 진행 중일 때만 input 포함 컨테이너 보호 (종료 즉시 다시 숨김 가능)
                     if (window._gtvSearchMode && el.querySelector('input')) return true;
                     if (el.offsetHeight > 320) return true;
+                    // 높이가 100px 이상인 포스터 이미지가 들어있는 카드만 보호 (상단 로고/아이콘 헤더는 보호하지 않음)
                     var imgs = el.querySelectorAll('img');
                     for (var i = 0; i < imgs.length; i++) {
                         var src = (imgs[i].getAttribute('src') || '').toLowerCase();
-                        if (src.indexOf('.gif') === -1 && (imgs[i].offsetHeight > 60 || imgs.length >= 2)) {
+                        if (src.indexOf('.gif') === -1 && imgs[i].offsetHeight > 85) {
                             return true;
                         }
                     }
@@ -855,42 +873,31 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 상단 햄버거 + Gold TV 로고 + 배너문의 + 돋보기/검색입력 바 즉시 숨김
+                    // 1. 최상단 헤더 바(≡ 햄버거 + Gold TV 로고 + Q 돋보기) 및 검색 입력 바 영구 숨김
                     if (!window._gtvSearchMode) {
-                        var ghostHeaders = document.querySelectorAll('[data-gtv-ghost-header="1"]');
-                        for (var g = 0; g < ghostHeaders.length; g++) {
-                            ghostHeaders[g].removeAttribute('data-gtv-ghost-header');
-                            ghostHeaders[g].style.removeProperty('opacity');
-                            ghostHeaders[g].style.removeProperty('position');
-                            ghostHeaders[g].style.removeProperty('top');
-                            ghostHeaders[g].style.removeProperty('left');
-                            ghostHeaders[g].style.removeProperty('width');
-                            ghostHeaders[g].style.removeProperty('z-index');
-                            hideElement(ghostHeaders[g]);
+                        var ghosts = document.querySelectorAll('[data-gtv-ghost-search="1"]');
+                        for (var g = 0; g < ghosts.length; g++) {
+                            ghosts[g].removeAttribute('data-gtv-ghost-search');
+                            hideElement(ghosts[g]);
                         }
 
                         var topBlocks = document.querySelectorAll('header, nav, div');
                         for (var h = 0; h < topBlocks.length; h++) {
                             var hdr = topBlocks[h];
                             if (hdr.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(hdr)) continue;
-                            var hOff = hdr.offsetHeight;
-                            if (hOff >= 30 && hOff <= 110 && hdr.offsetTop <= 110) {
-                                var htmlLower = (hdr.innerHTML || '').toLowerCase();
-                                var textNorm = (hdr.innerText || '').replace(/\s+/g, '').toLowerCase();
-                                if (textNorm.indexOf('goldtv') !== -1 ||
-                                    textNorm.indexOf('배너문의') !== -1 ||
-                                    textNorm.indexOf('대피소') !== -1 ||
-                                    hdr.querySelector('input') !== null ||
-                                    (htmlLower.indexOf('gold') !== -1 && hdr.querySelectorAll('svg, img').length >= 1) ||
-                                    (hdr.querySelectorAll('svg').length >= 2 && textNorm.length > 0 && textNorm.length <= 15)) {
+                            var rect = hdr.getBoundingClientRect();
+                            // 최상단(top <= 55px)의 높이 28px~90px 바는 로고 이미지 여부와 무관하게 무조건 숨김
+                            if (rect.height >= 28 && rect.height <= 90 && rect.top >= -5 && rect.top <= 55 &&
+                                rect.width >= window.innerWidth * 0.7) {
+                                if (!document.querySelector('[data-gtv-site-header="1"]')) {
                                     hdr.setAttribute('data-gtv-site-header', '1');
-                                    hideElement(hdr);
                                 }
+                                hideElement(hdr);
                             }
                         }
                     }
 
-                    // 2. 3번째 줄 사이트 자체 카테고리 바 숨김
+                    // 2. 사이트 자체 카테고리 바 숨김
                     var navBars = document.querySelectorAll('nav, ul, div');
                     for (var n = 0; n < navBars.length; n++) {
                         var bar = navBars[n];
