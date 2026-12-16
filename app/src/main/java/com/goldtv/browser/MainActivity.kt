@@ -829,47 +829,6 @@ class MainActivity : AppCompatActivity() {
                     }, true);
                 }
 
-                var filterTokens = {
-                    '전체': 1, '최신순': 1, '인기순': 1, '평점순': 1, '조회순': 1, '업데이트순': 1, '개봉순': 1, '추천순': 1,
-                    '월화': 1, '수목': 1, '금토': 1, '토일': 1, '일일': 1, '주말': 1,
-                    '월화드라마': 1, '수목드라마': 1, '금토드라마': 1, '토일드라마': 1, '일일드라마': 1, '주말드라마': 1,
-                    '단막극': 1, '웹드라마': 1,
-                    '월요일': 1, '화요일': 1, '수요일': 1, '목요일': 1, '금요일': 1, '토요일': 1, '일요일': 1,
-                    '넷플릭스': 1, '티빙': 1, '쿠팡플레이': 1, '디즈니+': 1, '디즈니플러스': 1, '웨이브': 1, '왓챠': 1, '유튜브': 1,
-                    '애플TV': 1, '애플TV+': 1, '아마존': 1, '프라임비디오': 1,
-                    'tvN': 1, 'JTBC': 1, 'ENA': 1, 'OCN': 1, 'KBS': 1, 'KBS1': 1, 'KBS2': 1, 'MBC': 1, 'SBS': 1,
-                    '채널A': 1, 'MBN': 1, 'TV조선': 1, 'EBS': 1, 'Mnet': 1,
-                    '스릴러': 1, '액션': 1, '로맨스': 1, '코미디': 1, '로맨틱코미디': 1, '공포': 1, '범죄': 1, 'SF': 1, '판타지': 1,
-                    '미스터리': 1, '멜로': 1, '가족': 1, '사극': 1, '시대극': 1, '의학': 1, '법정': 1, '학원': 1,
-                    '청춘': 1, '휴먼': 1, '모험': 1, '전쟁': 1, '음악': 1, '스포츠': 1,
-                    '다큐멘터리': 1, '다큐': 1, '교양': 1, '토크': 1, '리얼리티': 1, '서바이벌': 1,
-                    '연애': 1, '여행': 1, '음식': 1, '관찰': 1, '버라이어티': 1, '오디션': 1,
-                    '키즈': 1, '더빙': 1, '자막': 1, '극장판': 1, 'TV판': 1, '완결': 1, '방영중': 1, '미방영': 1,
-                    '한국': 1, '미국': 1, '일본': 1, '중국': 1, '영국': 1, '대만': 1, '홍콩': 1, '태국': 1, '프랑스': 1, '캐나다': 1, '독일': 1, '인도': 1, '스페인': 1, '호주': 1, '기타': 1,
-                    '한국어': 1, '영어': 1, '일본어': 1, '중국어': 1, '광동어': 1, '태국어': 1, '스페인어': 1, '프랑스어': 1, '독일어': 1, '힌디어': 1,
-                    '2026': 1, '2025': 1, '2024': 1, '2023': 1, '2022': 1, '2021': 1, '2020': 1, '2019': 1, '2018': 1, '2017': 1, '2016': 1, '2015': 1, '2010년대': 1, '2000년대': 1
-                };
-
-                // 단일 필터 줄 판별 (높이 110px 이하 + 이미지/제목 없음 + 내부 텍스트가 모두 짧은 필터 버튼 2개 이상)
-                function isSingleFilterStrip(el) {
-                    if (!el || isRootWrapper(el)) return false;
-                    if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return false;
-                    if (el.offsetHeight <= 0 || el.offsetHeight > 110) return false;
-
-                    var leafNodes = el.querySelectorAll('*');
-                    var filterCount = 0;
-                    var totalTextCount = 0;
-                    for (var i = 0; i < leafNodes.length; i++) {
-                        if (leafNodes[i].children.length > 0) continue;
-                        var t = (leafNodes[i].innerText || '').trim();
-                        if (!t) continue;
-                        totalTextCount++;
-                        if (t.length > 14) return false;
-                        if (filterTokens[t]) filterCount++;
-                    }
-                    return totalTextCount >= 2 && filterCount >= 2 && (filterCount / totalTextCount) >= 0.6;
-                }
-
                 function cleanDom() {
                     ensureStyle();
 
@@ -955,7 +914,7 @@ class MainActivity : AppCompatActivity() {
                         var pillLabel = (pill.innerText || '').trim();
                         if (pillLabel === '전체' || pillLabel === '최신순') {
                             var clickPill = getClickableTarget(pill);
-                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= 60 &&
+                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= 65 &&
                                 clickPill.dataset.gtvAppliedRoute !== routeKey) {
                                 clickPill.dataset.gtvAppliedRoute = routeKey;
                                 clickPill.click();
@@ -963,26 +922,63 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 5. [2단계] 개별 필터/정렬 줄(높이 110px 이하 단일 필터 바)만 안전하게 숨김 (본문 컨테이너 보호)
+                    // 5. [2단계] '전체'·'최신순'·'인기순'이 포함된 가로 필터 줄 컨테이너 전체를 통째로 숨김
                     for (var b = 0; b < leaves.length; b++) {
                         var leaf = leaves[b];
                         if (leaf.children.length > 0) continue;
                         if (leaf.closest('[data-gtv-hidden="1"]')) continue;
                         var label = (leaf.innerText || '').trim();
-                        if (!filterTokens[label]) continue;
+                        if (label !== '전체' && label !== '최신순' && label !== '인기순') continue;
 
                         var clickTarget = getClickableTarget(leaf);
-                        if (clickTarget.querySelector('img, video, iframe, h1, h2, h3')) continue;
-                        if (clickTarget.offsetHeight > 60) continue;
+                        if (isProtectedContainer(clickTarget)) continue;
 
                         var row = clickTarget.parentElement;
-                        if (row && isSingleFilterStrip(row)) {
-                            if (row.parentElement && isSingleFilterStrip(row.parentElement)) {
-                                row = row.parentElement;
+                        while (row && row.parentElement && !isProtectedContainer(row.parentElement)) {
+                            var p = row.parentElement;
+                            if (p.offsetHeight > 0 && p.offsetHeight <= 95 &&
+                                !p.querySelector('img, video, iframe, h1, h2, h3')) {
+                                row = p;
+                            } else {
+                                break;
                             }
+                        }
+                        if (row && !isProtectedContainer(row) &&
+                            !row.querySelector('img, video, iframe, h1, h2, h3') &&
+                            row.offsetHeight > 0 && row.offsetHeight <= 95) {
                             hideElement(row);
-                        } else {
-                            hideElement(clickTarget);
+                        }
+                    }
+
+                    // 6. [3단계] '전체' 텍스트가 없는 추가 가로 필터 알약 줄(노란색 칩 행 등)도 줄 전체 숨김 (페이지 번호 보호)
+                    var stripCandidates = document.querySelectorAll('div, ul, nav');
+                    for (var s = 0; s < stripCandidates.length; s++) {
+                        var strip = stripCandidates[s];
+                        if (strip.getAttribute('data-gtv-hidden') === '1' || strip.closest('[data-gtv-hidden="1"]')) continue;
+                        if (isProtectedContainer(strip)) continue;
+                        if (strip.offsetHeight < 26 || strip.offsetHeight > 85) continue;
+                        if (strip.offsetWidth < window.innerWidth * 0.5) continue;
+                        if (strip.querySelector('img, video, iframe, input, h1, h2, h3')) continue;
+
+                        var subLeaves = strip.querySelectorAll('*');
+                        var nonNumPillCount = 0;
+                        var totalShortCount = 0;
+                        var invalidStrip = false;
+                        for (var k = 0; k < subLeaves.length; k++) {
+                            if (subLeaves[k].children.length > 0) continue;
+                            var st = (subLeaves[k].innerText || '').trim();
+                            if (!st) continue;
+                            if (st.length > 16) {
+                                invalidStrip = true;
+                                break;
+                            }
+                            totalShortCount++;
+                            if (!/^\d+$/.test(st) && st !== '이전' && st !== '다음' && st !== '처음' && st !== '끝') {
+                                nonNumPillCount++;
+                            }
+                        }
+                        if (!invalidStrip && totalShortCount >= 3 && nonNumPillCount >= 3) {
+                            hideElement(strip);
                         }
                     }
                 }
