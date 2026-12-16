@@ -346,10 +346,10 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() {
                             if (window._gtvCleanNow) window._gtvCleanNow();
                             if (window._gtvRefreshPosters) window._gtvRefreshPosters();
-                        }, 500);
+                        }, 550);
                         setTimeout(function() {
                             if (window._gtvRefreshPosters) window._gtvRefreshPosters();
-                        }, 1200);
+                        }, 1300);
                         return "CLICKED";
                     }
                 }
@@ -583,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                         setTimeout(function() {
                             if (window._gtvCleanNow) window._gtvCleanNow();
                             if (window._gtvRefreshPosters) window._gtvRefreshPosters();
-                        }, 500);
+                        }, 550);
                         return "CLICKED";
                     }
                 }
@@ -756,7 +756,7 @@ class MainActivity : AppCompatActivity() {
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
                     if (isTopSiteHeader(el) || isSiteCategoryBar(el)) return false;
 
-                    // 카테고리 전환 직후(1.5초 이내)에는 목록 컨테이너 오인 숨김 방지
+                    // 전환 직후(1.5초 이내)에는 작품 목록 래퍼 보호
                     if (window._gtvCategorySwitchAt && (Date.now() - window._gtvCategorySwitchAt) < 1500) {
                         var childCount = el.querySelectorAll('div, section, a').length;
                         if (childCount >= 4 && !el.querySelector('.types, .types_')) return true;
@@ -780,35 +780,37 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
-                // [핸드폰·패드·TV 공통] 모든 탭의 필터 영역 숨김 (목록/포스터/제목 보호)
+                // [핸드폰·패드·TV 공통] 목록/포스터/제목을 건드리지 않는 범위에서만 필터 영역 숨김
                 function applyCommonFilterCleanup() {
                     if (isPlayerRoute() || isSearchRoute()) return;
 
                     var filterRows = document.querySelectorAll('section.el-container');
                     for (var r = 0; r < filterRows.length; r++) {
-                        if (filterRows[r].querySelector('.types, .types_') &&
-                            !filterRows[r].querySelector('img, video, iframe') &&
-                            !hasWorkLinks(filterRows[r])) {
-                            hideElement(filterRows[r]);
+                        var row = filterRows[r];
+                        if (row.querySelector('.types, .types_') &&
+                            !row.querySelector('img, video, iframe, h1, h2, h3') &&
+                            !hasWorkLinks(row)) {
+                            hideElement(row);
                         }
                     }
 
                     var allTypeEls = document.querySelectorAll('.types, .types_');
                     for (var t = 0; t < allTypeEls.length; t++) {
-                        var cur = allTypeEls[t].parentElement;
-                        var stopEl = null;
-                        while (cur && !isRootWrapper(cur)) {
+                        var typeEl = allTypeEls[t];
+                        var cur = typeEl.parentElement;
+                        var candidate = typeEl;
+                        var steps = 0;
+                        while (cur && !isRootWrapper(cur) && steps < 2) {
                             if (cur.querySelector('img, video, iframe, h1, h2, h3, a[href*="PagePlayer"], a[href*="ids="]')) break;
                             var cTxt = cur.textContent || '';
                             if (cTxt.indexOf('영화 Movie') !== -1 || cTxt.indexOf('드라마 Drama') !== -1 ||
                                 cTxt.indexOf('예능 Entertainment') !== -1 || cTxt.indexOf('시사 Education') !== -1 ||
                                 cTxt.indexOf('애니메이션 Anime') !== -1) break;
-                            stopEl = cur;
+                            candidate = cur;
                             cur = cur.parentElement;
+                            steps++;
                         }
-                        if (stopEl) {
-                            hideElement(stopEl);
-                        }
+                        hideElement(candidate);
                     }
                 }
 
