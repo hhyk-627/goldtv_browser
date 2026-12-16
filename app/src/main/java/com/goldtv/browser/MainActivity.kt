@@ -7,9 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Message
-import android.os.SystemClock
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -32,6 +30,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import java.io.ByteArrayInputStream
+import java.net.URLEncoder
 
 class MainActivity : AppCompatActivity() {
 
@@ -77,28 +76,6 @@ class MainActivity : AppCompatActivity() {
                 if (!isCinemaFullscreen && customView == null) {
                     btnFullscreen.visibility = if (hasPlayer) View.VISIBLE else View.GONE
                 }
-            }
-        }
-
-        @JavascriptInterface
-        fun tapRightMagnifier(normX: Float, normY: Float) {
-            runOnUiThread {
-                if (webView.width <= 0 || webView.height <= 0) return@runOnUiThread
-                // 우측 끝(78%~98%) 돋보기 위치만 터치해 좌측 햄버거 메뉴 오작동 원천 차단
-                val x = webView.width * normX.coerceIn(0.78f, 0.98f)
-                val y = webView.height * normY.coerceIn(0.005f, 0.95f)
-                val downTime = SystemClock.uptimeMillis()
-
-                val downEvent = MotionEvent.obtain(
-                    downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0
-                )
-                val upEvent = MotionEvent.obtain(
-                    downTime, downTime + 45L, MotionEvent.ACTION_UP, x, y, 0
-                )
-                webView.dispatchTouchEvent(downEvent)
-                webView.dispatchTouchEvent(upEvent)
-                downEvent.recycle()
-                upEvent.recycle()
             }
         }
     }
@@ -234,124 +211,12 @@ class MainActivity : AppCompatActivity() {
         etSearch.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
-
-        // 상단 '검색' 버튼 터치 즉시 투명 상태로 사이트 돋보기 호출
-        triggerSiteSearchOpener()
     }
 
     private fun closeSearchBar() {
         searchBar.visibility = View.GONE
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
-        webView.evaluateJavascript(
-            """
-            (function() {
-                window._gtvSearchMode = false;
-                if (document.body) document.body.removeAttribute('data-gtv-searching');
-                if (window._gtvCleanNow) window._gtvCleanNow();
-            })();
-            """.trimIndent(),
-            null
-        )
-    }
-
-    private fun triggerSiteSearchOpener() {
-        val js = """
-            (function() {
-                window._gtvSearchMode = true;
-                if (document.body) {
-                    document.body.setAttribute('data-gtv-searching', '1');
-                }
-
-                // 이미 검색 입력창이 DOM에 있으면 추가 클릭 불필요
-                var existingInputs = document.querySelectorAll('input');
-                for (var i = 0; i < existingInputs.length; i++) {
-                    var t = (existingInputs[i].type || 'text').toLowerCase();
-                    if (t !== 'hidden' && t !== 'checkbox' && t !== 'radio' && t !== 'button' && t !== 'submit') {
-                        return "INPUT_EXISTS";
-                    }
-                }
-
-                var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
-                if (!header) return "NO_HEADER";
-
-                // 투명(opacity: 0) 상태에서만 좌표를 계산해 우측 끝 돋보기 클릭 후 즉시 다시 숨김
-                var chain = [];
-                var p = header;
-                while (p && p !== document.body && p !== document.documentElement && p.id !== 'app') {
-                    chain.push(p);
-                    p.removeAttribute('data-gtv-hidden');
-                    p.style.removeProperty('display');
-                    p.style.removeProperty('visibility');
-                    p.style.removeProperty('height');
-                    p.style.removeProperty('max-height');
-                    p = p.parentElement;
-                }
-                header.style.setProperty('opacity', '0', 'important');
-                header.style.setProperty('position', 'fixed', 'important');
-                header.style.setProperty('top', '0', 'important');
-                header.style.setProperty('left', '0', 'important');
-                header.style.setProperty('width', '100%', 'important');
-                header.style.setProperty('z-index', '9999', 'important');
-
-                var candidates = header.querySelectorAll('button, a, svg, img, i, span, div');
-                var rightIcon = null;
-                var maxRight = -1;
-                for (var k = 0; k < candidates.length; k++) {
-                    var r = candidates[k].getBoundingClientRect();
-                    var cx = r.left + r.width / 2;
-                    if (cx > window.innerWidth * 0.72 && r.width >= 8 && r.width <= 80 && r.height >= 8 && r.height <= 80) {
-                        if (r.right > maxRight) {
-                            maxRight = r.right;
-                            rightIcon = candidates[k];
-                        }
-                    }
-                }
-
-                var normX = 0.93;
-                var normY = 0.04;
-                if (rightIcon && window.innerWidth > 0 && window.innerHeight > 0) {
-                    var rr = rightIcon.getBoundingClientRect();
-                    normX = (rr.left + rr.width / 2) / window.innerWidth;
-                    normY = (rr.top + rr.height / 2) / window.innerHeight;
-                    var clickEl = rightIcon.closest('button, a, div, span') || rightIcon;
-                    try { clickEl.click(); } catch (e) {}
-                    try {
-                        clickEl.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                    } catch (e) {}
-                }
-
-                // 동기 프레임 안에서 헤더를 즉시 다시 display: none 처리 (화면 노출 0ms)
-                header.style.removeProperty('opacity');
-                header.style.removeProperty('position');
-                header.style.removeProperty('top');
-                header.style.removeProperty('left');
-                header.style.removeProperty('width');
-                header.style.removeProperty('z-index');
-                header.setAttribute('data-gtv-hidden', '1');
-                header.style.setProperty('display', 'none', 'important');
-
-                // DOM click만으로 입력창이 열리지 않은 경우에만 우측 돋보기 좌표 터치 보조 실행
-                setTimeout(function() {
-                    var hasInput = false;
-                    var check = document.querySelectorAll('input');
-                    for (var c = 0; c < check.length; c++) {
-                        var ct = (check[c].type || 'text').toLowerCase();
-                        if (ct !== 'hidden' && ct !== 'checkbox' && ct !== 'radio' && ct !== 'button' && ct !== 'submit') {
-                            hasInput = true;
-                            break;
-                        }
-                    }
-                    if (!hasInput && window.GoldTvBridge && window.GoldTvBridge.tapRightMagnifier) {
-                        window.GoldTvBridge.tapRightMagnifier(normX, normY);
-                    }
-                }, 70);
-
-                return "TRIGGERED";
-            })();
-        """.trimIndent()
-
-        webView.evaluateJavascript(js, null)
     }
 
     private fun isChosungOnly(text: String): Boolean {
@@ -370,129 +235,18 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
-        searchBar.visibility = View.GONE
+        closeSearchBar()
+        highlightTab(null)
         btnFullscreen.visibility = View.GONE
+        pendingCategory = null
 
-        triggerSiteSearchOpener()
-        webView.postDelayed({ submitKeywordToSiteInput(keyword, 0) }, 140)
+        val encodedKeyword = URLEncoder.encode(keyword, "UTF-8").replace("+", "%20")
+        val searchUrl =
+            "https://goldtv20.com/PageSearch?keys=$encodedKeyword&type0=0&type1=0&type2=0&type3=0&type4=0&limit=30&page=1"
+        webView.loadUrl(searchUrl)
     }
 
-    private fun submitKeywordToSiteInput(keyword: String, attempt: Int) {
-        val escaped = keyword
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("'", "\\'")
-
-        val js = """
-            (function() {
-                var query = "$escaped";
-
-                var inputs = document.querySelectorAll('input');
-                var targetInput = null;
-                for (var i = 0; i < inputs.length; i++) {
-                    var inp = inputs[i];
-                    var t = (inp.type || 'text').toLowerCase();
-                    if (t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit') continue;
-                    targetInput = inp;
-                    break;
-                }
-
-                if (!targetInput) {
-                    return "WAIT";
-                }
-
-                // 이전에 숨겨진 검색창이라도 투명(opacity: 0) 상태로 값 주입 가능하게 일시 해제
-                var barWrap = targetInput.parentElement;
-                while (barWrap && barWrap !== document.body && barWrap !== document.documentElement && barWrap.id !== 'app') {
-                    barWrap.removeAttribute('data-gtv-hidden');
-                    barWrap.style.removeProperty('display');
-                    barWrap.style.removeProperty('visibility');
-                    barWrap.style.removeProperty('height');
-                    barWrap.style.removeProperty('max-height');
-                    if (barWrap.offsetHeight > 0 && barWrap.offsetHeight < 120) {
-                        barWrap.setAttribute('data-gtv-ghost-search', '1');
-                    }
-                    barWrap = barWrap.parentElement;
-                }
-
-                targetInput.focus();
-                var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                setter.call(targetInput, query);
-
-                targetInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));
-                targetInput.dispatchEvent(new Event('input', { bubbles: true }));
-                targetInput.dispatchEvent(new Event('compositionend', { bubbles: true }));
-                targetInput.dispatchEvent(new Event('change', { bubbles: true }));
-
-                var enterOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
-                targetInput.dispatchEvent(new KeyboardEvent('keydown', enterOpts));
-                targetInput.dispatchEvent(new KeyboardEvent('keypress', enterOpts));
-                targetInput.dispatchEvent(new KeyboardEvent('keyup', enterOpts));
-
-                var form = targetInput.closest('form');
-                if (form) {
-                    try {
-                        if (form.requestSubmit) form.requestSubmit();
-                    } catch (e) {}
-                    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                }
-
-                // 입력창 우측의 검색 실행 버튼 보조 클릭 (닫기/초기화 X 버튼 제외)
-                var inputRect = targetInput.getBoundingClientRect();
-                var wrap = targetInput.parentElement;
-                for (var up = 0; up < 3 && wrap && wrap !== document.body; up++) {
-                    var btns = wrap.querySelectorAll('button, a, svg, img, span');
-                    for (var s = 0; s < btns.length; s++) {
-                        var b = btns[s];
-                        if (b === targetInput || b.contains(targetInput)) continue;
-                        var bCls = (b.className || '').toString().toLowerCase();
-                        var bAria = (b.getAttribute('aria-label') || '').toLowerCase();
-                        if (bCls.indexOf('close') !== -1 || bCls.indexOf('clear') !== -1 || bCls.indexOf('back') !== -1 ||
-                            bAria.indexOf('close') !== -1 || bAria.indexOf('clear') !== -1) {
-                            continue;
-                        }
-                        var br = b.getBoundingClientRect();
-                        if (br.left >= inputRect.left && br.width > 0 &&
-                            (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 ||
-                             (b.innerText || '').trim() === '검색' || b.tagName === 'BUTTON')) {
-                            var clickBtn = b.closest('button, a') || b;
-                            try { clickBtn.click(); } catch (e) {}
-                            break;
-                        }
-                    }
-                    wrap = wrap.parentElement;
-                }
-
-                // 검색 실행 직후 상단 입력바 숨김 처리 및 검색 모드 종료
-                setTimeout(function() {
-                    window._gtvSearchMode = false;
-                    if (document.body) {
-                        document.body.removeAttribute('data-gtv-searching');
-                    }
-                    if (window._gtvCleanNow) {
-                        window._gtvCleanNow();
-                    }
-                }, 120);
-
-                return "SUBMITTED";
-            })();
-        """.trimIndent()
-
-        webView.evaluateJavascript(js) { result ->
-            if (result == null || result.contains("WAIT")) {
-                if (attempt < 14) {
-                    if (attempt == 3 || attempt == 7) {
-                        triggerSiteSearchOpener()
-                    }
-                    webView.postDelayed({ submitKeywordToSiteInput(keyword, attempt + 1) }, 140)
-                }
-            }
-        }
-    }
-
-    private fun highlightTab(selected: Button) {
+    private fun highlightTab(selected: Button?) {
         menuButtons.forEach { btn ->
             if (btn == selected) {
                 btn.setTextColor(Color.parseColor("#FFD700"))
@@ -505,8 +259,6 @@ class MainActivity : AppCompatActivity() {
     private fun selectSpaCategory(categoryLabel: String) {
         val js = """
             (function() {
-                window._gtvSearchMode = false;
-                if (document.body) document.body.removeAttribute('data-gtv-searching');
                 var target = "$categoryLabel".replace(/\s+/g, '');
                 var candidates = document.querySelectorAll('a, button, li, span, div');
                 for (var i = 0; i < candidates.length; i++) {
@@ -782,15 +534,6 @@ class MainActivity : AppCompatActivity() {
                                 overflow: hidden !important;
                                 pointer-events: none !important;
                             }
-                            body[data-gtv-searching="1"] header,
-                            body[data-gtv-searching="1"] [data-gtv-site-header="1"],
-                            body[data-gtv-searching="1"] [data-gtv-ghost-search="1"],
-                            body[data-gtv-searching="1"] [data-gtv-ghost-search="1"] *,
-                            [data-gtv-ghost-search="1"],
-                            [data-gtv-ghost-search="1"] * {
-                                opacity: 0 !important;
-                                pointer-events: none !important;
-                            }
                             [data-gtv-cinema-fs="1"] {
                                 position: fixed !important;
                                 top: 0 !important;
@@ -827,9 +570,16 @@ class MainActivity : AppCompatActivity() {
                     if (el.parentElement && el.parentElement.id === 'app') return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
                     if (el.querySelector('video, iframe')) return true;
-                    if (window._gtvSearchMode && el.querySelector('input')) return true;
                     if (el.offsetHeight > 320) return true;
-                    // 높이가 100px 이상인 포스터 이미지가 들어있는 카드만 보호 (상단 로고/아이콘 헤더는 보호하지 않음)
+
+                    // 검색 결과 페이지(PageSearch)의 작품 카드는 TVOS 썸네일 로딩 전에도 절대 숨기지 않음
+                    if (location.href.indexOf('PageSearch') !== -1 &&
+                        el.tagName !== 'HEADER' && !el.closest('header') &&
+                        el.querySelector('img:not([src*=".gif"])')) {
+                        return true;
+                    }
+
+                    // 포스터 이미지가 들어있는 작품 카드 보호
                     var imgs = el.querySelectorAll('img');
                     for (var i = 0; i < imgs.length; i++) {
                         var src = (imgs[i].getAttribute('src') || '').toLowerCase();
@@ -837,6 +587,7 @@ class MainActivity : AppCompatActivity() {
                             return true;
                         }
                     }
+
                     var txt = el.innerText || '';
                     if (txt.indexOf('Movie') !== -1 || txt.indexOf('Drama') !== -1 ||
                         txt.indexOf('Entertainment') !== -1 || txt.indexOf('Education') !== -1 ||
@@ -873,27 +624,15 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 최상단 헤더 바(≡ 햄버거 + Gold TV 로고 + Q 돋보기) 및 검색 입력 바 영구 숨김
-                    if (!window._gtvSearchMode) {
-                        var ghosts = document.querySelectorAll('[data-gtv-ghost-search="1"]');
-                        for (var g = 0; g < ghosts.length; g++) {
-                            ghosts[g].removeAttribute('data-gtv-ghost-search');
-                            hideElement(ghosts[g]);
-                        }
-
-                        var topBlocks = document.querySelectorAll('header, nav, div');
-                        for (var h = 0; h < topBlocks.length; h++) {
-                            var hdr = topBlocks[h];
-                            if (hdr.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(hdr)) continue;
-                            var rect = hdr.getBoundingClientRect();
-                            // 최상단(top <= 55px)의 높이 28px~90px 바는 로고 이미지 여부와 무관하게 무조건 숨김
-                            if (rect.height >= 28 && rect.height <= 90 && rect.top >= -5 && rect.top <= 55 &&
-                                rect.width >= window.innerWidth * 0.7) {
-                                if (!document.querySelector('[data-gtv-site-header="1"]')) {
-                                    hdr.setAttribute('data-gtv-site-header', '1');
-                                }
-                                hideElement(hdr);
-                            }
+                    // 1. 최상단 헤더 바(≡ 햄버거 + Gold TV 로고 + Q 돋보기) 영구 숨김
+                    var topBlocks = document.querySelectorAll('header, nav, div');
+                    for (var h = 0; h < topBlocks.length; h++) {
+                        var hdr = topBlocks[h];
+                        if (hdr.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(hdr)) continue;
+                        var rect = hdr.getBoundingClientRect();
+                        if (rect.height >= 28 && rect.height <= 90 && rect.top >= -5 && rect.top <= 55 &&
+                            rect.width >= window.innerWidth * 0.7) {
+                            hideElement(hdr);
                         }
                     }
 
@@ -1042,6 +781,7 @@ class MainActivity : AppCompatActivity() {
 
                     var bodyTxt = document.body ? (document.body.innerText || '') : '';
                     var isListPage = (
+                        location.href.indexOf('PageSearch') !== -1 ||
                         bodyTxt.indexOf('Movie') !== -1 ||
                         bodyTxt.indexOf('Drama') !== -1 ||
                         bodyTxt.indexOf('Entertainment') !== -1 ||
