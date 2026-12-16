@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (webView.width <= 0 || webView.height <= 0) return@runOnUiThread
                 val x = webView.width * normX.coerceIn(0.02f, 0.98f)
-                val y = webView.height * normY.coerceIn(0.01f, 0.98f)
+                val y = webView.height * normY.coerceIn(0.005f, 0.98f)
                 val downTime = SystemClock.uptimeMillis()
 
                 val downEvent = MotionEvent.obtain(
@@ -104,7 +104,7 @@ class MainActivity : AppCompatActivity() {
                     val kw = pendingSearchKeyword
                     if (!kw.isNullOrEmpty()) {
                         pendingSearchKeyword = null
-                        webView.postDelayed({ submitKeywordToSiteInput(kw, 0) }, 260)
+                        webView.postDelayed({ submitKeywordToSiteInput(kw, 0) }, 280)
                     }
                 }
             }
@@ -240,8 +240,6 @@ class MainActivity : AppCompatActivity() {
         etSearch.requestFocus()
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.showSoftInput(etSearch, InputMethodManager.SHOW_IMPLICIT)
-
-        triggerSiteMagnifierTap(submitAfterTap = false)
     }
 
     private fun closeSearchBar(resetSiteSearch: Boolean) {
@@ -257,24 +255,80 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isChosungOnly(text: String): Boolean {
+        val cleaned = text.replace("\\s+".toRegex(), "")
+        if (cleaned.isEmpty()) return false
+        return cleaned.all { it in '\u3131'..'\u314E' }
+    }
+
+    private fun executeSiteSearch(keyword: String) {
+        if (keyword.isEmpty()) {
+            Toast.makeText(this, "검색어를 입력해 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isChosungOnly(keyword)) {
+            Toast.makeText(this, "초성 검색은 지원되지 않습니다. 완성된 글자로 입력해 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
+        searchBar.visibility = View.GONE
+        btnFullscreen.visibility = View.GONE
+
+        pendingSearchKeyword = keyword
+        // 검색바 및 키보드 닫힘 레이아웃이 완전히 정돈된 뒤 돋보기 위치 계산 및 터치 실행
+        webView.postDelayed({
+            triggerSiteMagnifierTap(submitAfterTap = true)
+        }, 160)
+    }
+
     private fun triggerSiteMagnifierTap(submitAfterTap: Boolean) {
         val js = """
             (function() {
                 window._gtvSearchMode = true;
 
-                var existing = document.querySelector('input:not([type="hidden"])');
-                if (existing && existing.offsetParent !== null) {
-                    return "ALREADY_OPEN";
+                function unhideWithAncestors(el) {
+                    if (!el) return;
+                    var p = el;
+                    while (p && p !== document.body && p !== document.documentElement) {
+                        p.removeAttribute('data-gtv-hidden');
+                        p.style.removeProperty('display');
+                        p.style.removeProperty('visibility');
+                        p.style.removeProperty('height');
+                        p.style.removeProperty('max-height');
+                        p = p.parentElement;
+                    }
+                    var children = el.querySelectorAll('[data-gtv-hidden="1"]');
+                    for (var i = 0; i < children.length; i++) {
+                        children[i].removeAttribute('data-gtv-hidden');
+                        children[i].style.removeProperty('display');
+                        children[i].style.removeProperty('visibility');
+                        children[i].style.removeProperty('height');
+                        children[i].style.removeProperty('max-height');
+                    }
                 }
 
-                // 오직 상단 헤더 1개만 일시 복원 (하단 필터 줄은 절대 건드리지 않음)
+                // 이미 검색 입력창이 열려 있다면 즉시 검색어 전달
+                var inputs = document.querySelectorAll('input');
+                for (var idx = 0; idx < inputs.length; idx++) {
+                    var inp = inputs[idx];
+                    var t = (inp.type || 'text').toLowerCase();
+                    if (t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit') continue;
+                    unhideWithAncestors(inp);
+                    if (inp.offsetWidth > 40 && inp.offsetHeight > 15) {
+                        return "ALREADY_OPEN";
+                    }
+                }
+
+                // 상단 헤더 탐색 (부모 요소까지 모두 숨김 해제)
                 var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
                 if (!header) {
-                    var divs = document.querySelectorAll('header, nav, div');
-                    for (var i = 0; i < divs.length; i++) {
-                        var t = (divs[i].innerText || '').replace(/\s+/g, '').toLowerCase();
-                        if (t.indexOf('goldtv') !== -1 && t.length <= 25) {
-                            header = divs[i];
+                    var all = document.querySelectorAll('header, nav, div');
+                    for (var i = 0; i < all.length; i++) {
+                        var txt = (all[i].innerText || '').replace(/\s+/g, '').toLowerCase();
+                        if (txt.indexOf('goldtv') !== -1 && txt.length <= 30) {
+                            header = all[i];
                             header.setAttribute('data-gtv-site-header', '1');
                             break;
                         }
@@ -282,23 +336,14 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (header) {
-                    header.removeAttribute('data-gtv-hidden');
-                    header.style.removeProperty('display');
-                    header.style.removeProperty('visibility');
-                    header.style.removeProperty('height');
-                    header.style.removeProperty('max-height');
-                    var hChildren = header.querySelectorAll('[data-gtv-hidden="1"]');
-                    for (var c = 0; c < hChildren.length; c++) {
-                        hChildren[c].removeAttribute('data-gtv-hidden');
-                        hChildren[c].style.removeProperty('display');
-                    }
+                    unhideWithAncestors(header);
 
                     var icons = header.querySelectorAll('svg, img, button, a, i');
                     var magRect = null;
                     var maxRight = -1;
                     for (var k = 0; k < icons.length; k++) {
                         var r = icons[k].getBoundingClientRect();
-                        if (r.width >= 10 && r.height >= 10 && r.right > maxRight) {
+                        if (r.width >= 10 && r.height >= 10 && r.width <= 80 && r.right > maxRight) {
                             maxRight = r.right;
                             magRect = r;
                         }
@@ -332,31 +377,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun isChosungOnly(text: String): Boolean {
-        val cleaned = text.replace("\\s+".toRegex(), "")
-        if (cleaned.isEmpty()) return false
-        return cleaned.all { it in '\u3131'..'\u314E' }
-    }
-
-    private fun executeSiteSearch(keyword: String) {
-        if (keyword.isEmpty()) {
-            Toast.makeText(this, "검색어를 입력해 주세요", Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (isChosungOnly(keyword)) {
-            Toast.makeText(this, "초성 검색은 지원되지 않습니다. 완성된 글자로 입력해 주세요.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
-        searchBar.visibility = View.GONE
-        btnFullscreen.visibility = View.GONE
-
-        pendingSearchKeyword = keyword
-        triggerSiteMagnifierTap(submitAfterTap = true)
-    }
-
     private fun submitKeywordToSiteInput(keyword: String, attempt: Int) {
         val escaped = keyword
             .replace("\\", "\\\\")
@@ -366,25 +386,33 @@ class MainActivity : AppCompatActivity() {
         val js = """
             (function() {
                 var query = "$escaped";
+                var beforeUrl = location.href;
+
+                function unhideWithAncestors(el) {
+                    var p = el;
+                    while (p && p !== document.body && p !== document.documentElement) {
+                        p.removeAttribute('data-gtv-hidden');
+                        p.style.removeProperty('display');
+                        p.style.removeProperty('visibility');
+                        p.style.removeProperty('height');
+                        p.style.removeProperty('max-height');
+                        p = p.parentElement;
+                    }
+                }
+
                 var inputs = document.querySelectorAll('input');
                 var targetInput = null;
                 for (var i = 0; i < inputs.length; i++) {
                     var inp = inputs[i];
                     var t = (inp.type || 'text').toLowerCase();
                     if (t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit') continue;
+                    unhideWithAncestors(inp);
                     targetInput = inp;
-                    if (inp.offsetParent !== null) break;
+                    if (inp.offsetWidth > 40 && inp.offsetHeight > 15) break;
                 }
 
                 if (!targetInput) {
                     return "WAIT";
-                }
-
-                var p = targetInput;
-                while (p && p !== document.body && p !== document.documentElement) {
-                    p.removeAttribute('data-gtv-hidden');
-                    p.style.removeProperty('display');
-                    p = p.parentElement;
                 }
 
                 targetInput.focus();
@@ -406,46 +434,53 @@ class MainActivity : AppCompatActivity() {
                     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                 }
 
-                var inputRect = targetInput.getBoundingClientRect();
-                var wrap = targetInput.parentElement;
-                var submitRect = null;
-                var maxRight = -1;
-
-                for (var up = 0; up < 3 && wrap && wrap !== document.body; up++) {
-                    var btns = wrap.querySelectorAll('button, a, svg, img, i, span');
-                    for (var s = 0; s < btns.length; s++) {
-                        var b = btns[s];
-                        if (b === targetInput || b.contains(targetInput)) continue;
-                        var bCls = (b.className || '').toString().toLowerCase();
-                        var bAria = (b.getAttribute('aria-label') || '').toLowerCase();
-                        if (bCls.indexOf('close') !== -1 || bCls.indexOf('clear') !== -1 || bCls.indexOf('back') !== -1 ||
-                            bAria.indexOf('close') !== -1 || bAria.indexOf('clear') !== -1) {
-                            continue;
+                // Enter 제출 후 320ms 뒤에도 검색 변화가 없으면 입력창 옆 검색 버튼 보조 터치
+                setTimeout(function() {
+                    if (location.href === beforeUrl) {
+                        var inputRect = targetInput.getBoundingClientRect();
+                        var wrap = targetInput.parentElement;
+                        var searchIconRect = null;
+                        for (var up = 0; up < 3 && wrap && wrap !== document.body; up++) {
+                            var btns = wrap.querySelectorAll('button, a, svg, img, i');
+                            for (var s = 0; s < btns.length; s++) {
+                                var b = btns[s];
+                                if (b === targetInput || b.contains(targetInput)) continue;
+                                var bCls = (b.className || '').toString().toLowerCase();
+                                var bAria = (b.getAttribute('aria-label') || '').toLowerCase();
+                                if (bCls.indexOf('close') !== -1 || bCls.indexOf('clear') !== -1 || bCls.indexOf('back') !== -1 ||
+                                    bAria.indexOf('close') !== -1 || bAria.indexOf('clear') !== -1) {
+                                    continue;
+                                }
+                                var br = b.getBoundingClientRect();
+                                if (br.width >= 10 && br.height >= 10 && br.width <= 70) {
+                                    if (bCls.indexOf('search') !== -1 || bAria.indexOf('search') !== -1 ||
+                                        (b.innerText || '').trim() === '검색') {
+                                        searchIconRect = br;
+                                        break;
+                                    }
+                                    if (!searchIconRect && br.left >= inputRect.left) {
+                                        searchIconRect = br;
+                                    }
+                                }
+                            }
+                            if (searchIconRect) break;
+                            wrap = wrap.parentElement;
                         }
-                        var br = b.getBoundingClientRect();
-                        if (br.width >= 10 && br.height >= 10 && br.left >= inputRect.left + inputRect.width * 0.5) {
-                            if (br.right > maxRight) {
-                                maxRight = br.right;
-                                submitRect = br;
+                        if (searchIconRect && window.innerWidth > 0 && window.innerHeight > 0) {
+                            var sx = (searchIconRect.left + searchIconRect.width / 2) / window.innerWidth;
+                            var sy = (searchIconRect.top + searchIconRect.height / 2) / window.innerHeight;
+                            if (window.GoldTvBridge && window.GoldTvBridge.tapNormalized) {
+                                window.GoldTvBridge.tapNormalized(sx, sy, false);
                             }
                         }
                     }
-                    if (submitRect) break;
-                    wrap = wrap.parentElement;
-                }
+                }, 320);
 
-                if (submitRect && window.innerWidth > 0 && window.innerHeight > 0) {
-                    var sx = (submitRect.left + submitRect.width / 2) / window.innerWidth;
-                    var sy = (submitRect.top + submitRect.height / 2) / window.innerHeight;
-                    if (window.GoldTvBridge && window.GoldTvBridge.tapNormalized) {
-                        window.GoldTvBridge.tapNormalized(sx, sy, false);
-                    }
-                }
-
+                // 검색 결과 렌더링 후 로고 헤더만 다시 정리
                 setTimeout(function() {
                     window._gtvSearchMode = false;
                     if (window._gtvCleanNow) window._gtvCleanNow();
-                }, 1200);
+                }, 1500);
 
                 return "SUBMITTED";
             })();
@@ -785,7 +820,8 @@ class MainActivity : AppCompatActivity() {
                     if (el.querySelector('video, iframe, input')) return true;
                     if (el.offsetHeight > 320) return true;
                     if (el.querySelectorAll('img').length >= 2) return true;
-                    if ((window._gtvSearchMode || location.href.toLowerCase().indexOf('search') !== -1) &&
+                    if ((window._gtvSearchMode || location.href.toLowerCase().indexOf('search') !== -1 ||
+                         document.querySelector('input:not([type="hidden"])')) &&
                         el.querySelector('img')) {
                         return true;
                     }
@@ -825,7 +861,7 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 즉시 숨김 (검색 모드 제외)
+                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 숨김 (검색 모드 제외)
                     if (!window._gtvSearchMode) {
                         var topBlocks = document.querySelectorAll('header, nav, div');
                         for (var h = 0; h < topBlocks.length; h++) {
