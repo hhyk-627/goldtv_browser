@@ -608,61 +608,76 @@ class MainActivity : AppCompatActivity() {
                     return false;
                 }
 
+                var tvActive = isTvMode();
+
                 function ensureStyle() {
                     var root = document.head || document.documentElement;
                     if (!root) return false;
-                    if (!document.getElementById('goldtv-clean-style')) {
-                        var style = document.createElement('style');
+                    var style = document.getElementById('goldtv-clean-style');
+                    if (!style) {
+                        style = document.createElement('style');
                         style.id = 'goldtv-clean-style';
-                        style.innerHTML = `
-                            a[href*="toto"], a[href*="casino"], a[href*="bet"],
-                            a[target="_blank"],
-                            img[src*=".gif"],
-                            footer,
-                            [data-gtv-hidden="1"] {
-                                display: none !important;
-                                visibility: hidden !important;
-                                opacity: 0 !important;
-                                width: 0 !important;
-                                min-width: 0 !important;
-                                max-width: 0 !important;
-                                height: 0 !important;
-                                min-height: 0 !important;
-                                max-height: 0 !important;
-                                margin: 0 !important;
-                                padding: 0 !important;
-                                overflow: hidden !important;
-                                pointer-events: none !important;
+                        root.appendChild(style);
+                    }
+                    var focusCss = tvActive
+                        ? `
+                            a[href*="PagePlayer"]:focus, a[href*="ids="]:focus,
+                            button:focus, a:focus, [tabindex="0"]:focus {
+                                outline: 4px solid #FFD700 !important;
+                                outline-offset: 2px !important;
+                                background-color: rgba(255, 215, 0, 0.16) !important;
+                                border-radius: 8px !important;
                             }
-                            [data-gtv-cinema-fs="1"] {
-                                position: fixed !important;
-                                top: 0 !important;
-                                left: 0 !important;
-                                width: 100vw !important;
-                                height: 100vh !important;
-                                z-index: 2147483647 !important;
-                                background: #000000 !important;
-                                margin: 0 !important;
-                                padding: 0 !important;
-                            }
-                            [data-gtv-cinema-fs="1"] iframe,
-                            [data-gtv-cinema-fs="1"] video {
-                                width: 100vw !important;
-                                height: 100vh !important;
-                            }
-                            html, body {
-                                background-color: #121212 !important;
-                                margin-top: 0 !important;
-                                padding-top: 0 !important;
-                                padding-bottom: 12px !important;
-                            }
+                        `
+                        : `
                             *:focus {
                                 outline: 2px solid #FFD700 !important;
                                 outline-offset: 1px !important;
                             }
                         `;
-                        root.appendChild(style);
-                    }
+                    style.innerHTML = `
+                        a[href*="toto"], a[href*="casino"], a[href*="bet"],
+                        a[target="_blank"],
+                        img[src*=".gif"],
+                        footer,
+                        [data-gtv-hidden="1"] {
+                            display: none !important;
+                            visibility: hidden !important;
+                            opacity: 0 !important;
+                            width: 0 !important;
+                            min-width: 0 !important;
+                            max-width: 0 !important;
+                            height: 0 !important;
+                            min-height: 0 !important;
+                            max-height: 0 !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
+                            overflow: hidden !important;
+                            pointer-events: none !important;
+                        }
+                        [data-gtv-cinema-fs="1"] {
+                            position: fixed !important;
+                            top: 0 !important;
+                            left: 0 !important;
+                            width: 100vw !important;
+                            height: 100vh !important;
+                            z-index: 2147483647 !important;
+                            background: #000000 !important;
+                            margin: 0 !important;
+                            padding: 0 !important;
+                        }
+                        [data-gtv-cinema-fs="1"] iframe,
+                        [data-gtv-cinema-fs="1"] video {
+                            width: 100vw !important;
+                            height: 100vh !important;
+                        }
+                        html, body {
+                            background-color: #121212 !important;
+                            margin-top: 0 !important;
+                            padding-top: 0 !important;
+                            padding-bottom: 12px !important;
+                        }
+                    ` + focusCss;
                     return true;
                 }
 
@@ -757,7 +772,6 @@ class MainActivity : AppCompatActivity() {
                     if (el.classList && (el.classList.contains('el-row') || el.classList.contains('el-col'))) return true;
                     if (isTopSiteHeader(el) || isSiteCategoryBar(el)) return false;
 
-                    // 전환 직후(1.5초 이내)에는 작품 목록 래퍼 보호
                     if (window._gtvCategorySwitchAt && (Date.now() - window._gtvCategorySwitchAt) < 1500) {
                         var childCount = el.querySelectorAll('div, section, a').length;
                         if (childCount >= 4 && !el.querySelector('.types, .types_')) return true;
@@ -779,6 +793,41 @@ class MainActivity : AppCompatActivity() {
                     if (!el || el.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(el)) return;
                     el.setAttribute('data-gtv-hidden', '1');
                     el.style.setProperty('display', 'none', 'important');
+                }
+
+                // [핸드폰·패드 전용] 최신순/인기순 정렬 칩 및 화면 하단 고정 바 정리 (목록/포스터 보호)
+                function applyMobileOnlyCleanup() {
+                    if (isPlayerRoute()) return;
+
+                    var allBtnsOrItems = document.querySelectorAll('button, a, li, span, div');
+                    for (var i = 0; i < allBtnsOrItems.length; i++) {
+                        var item = allBtnsOrItems[i];
+                        if (item.getAttribute('data-gtv-hidden') === '1') continue;
+                        if (item.children.length > 2) continue;
+                        var compact = (item.textContent || '').replace(/\s+/g, '');
+                        if (compact === '최신순' || compact === '인기순') {
+                            var chipBox = item.closest('button, a, li, span, div') || item;
+                            if (!hasWorkLinks(chipBox) && !chipBox.querySelector('img, video, iframe')) {
+                                hideElement(chipBox);
+                            }
+                        }
+                    }
+
+                    // 화면 최하단에 고정된 사이트 하단 메뉴 바 숨김
+                    var fixedOrBottomEls = document.querySelectorAll('footer, nav, div, section');
+                    for (var b = 0; b < fixedOrBottomEls.length; b++) {
+                        var cand = fixedOrBottomEls[b];
+                        if (cand.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(cand)) continue;
+                        var rect = cand.getBoundingClientRect();
+                        var cText = (cand.textContent || '').replace(/\s+/g, '');
+                        var isBottomArea = rect.height > 0 && rect.height <= 95 &&
+                                           rect.bottom >= (window.innerHeight - 12);
+                        var hasBottomMenuTokens = (cText.indexOf('영화') !== -1 && cText.indexOf('드라마') !== -1) ||
+                                                  (cText.indexOf('드라마') !== -1 && cText.indexOf('예능') !== -1);
+                        if (isBottomArea && hasBottomMenuTokens && cText.length <= 36 && !hasWorkLinks(cand)) {
+                            hideElement(cand);
+                        }
+                    }
                 }
 
                 // [핸드폰·패드·TV 공통] 목록/포스터/제목을 건드리지 않는 범위에서만 필터 영역 숨김
@@ -933,7 +982,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 };
 
-                // 영화 등의 '바로보기' / 재생 진입 버튼 판별
                 function isPlayTriggerButton(targetEl) {
                     if (!targetEl) return false;
                     var box = targetEl.closest('button, a, li, div, span') || targetEl;
@@ -964,11 +1012,46 @@ class MainActivity : AppCompatActivity() {
                     return false;
                 }
 
+                // [TV 전용] 좌측 사이트 메뉴 숨김 + 작품 카드 단위 포커스 통합
+                function applyTvSidebarAndCardFocus() {
+                    // 좌측 사이드바 영역 숨김 (목록 그리드와 우측 상단 녹색 시계 등 외부 오버레이는 보호)
+                    var sideCandidates = document.querySelectorAll('aside, nav, ul, div, section');
+                    for (var s = 0; s < sideCandidates.length; s++) {
+                        var side = sideCandidates[s];
+                        if (side.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(side)) continue;
+                        var sRect = side.getBoundingClientRect();
+                        var sCompact = (side.textContent || '').replace(/\s+/g, '');
+                        var looksLikeSidebar = sRect.width > 0 && sRect.width < (window.innerWidth * 0.34) &&
+                                               sRect.left <= 30 && sRect.height > 120 &&
+                                               !hasWorkLinks(side) && !side.querySelector('img');
+                        var hasSidebarWords = sCompact.indexOf('인기검색순') !== -1 ||
+                                              (sCompact.indexOf('영화') !== -1 && sCompact.indexOf('드라마') !== -1 && sCompact.indexOf('애니메이션') !== -1);
+                        if (looksLikeSidebar && hasSidebarWords && sCompact.length < 180) {
+                            hideElement(side);
+                        }
+                    }
+
+                    // 작품 링크(카드) 단위로만 포커스되도록 정리해 포스터와 이름이 각각 포커스되는 현상 완화
+                    var workLinks = document.querySelectorAll('a[href*="PagePlayer"], a[href*="ids="]');
+                    for (var w = 0; w < workLinks.length; w++) {
+                        var link = workLinks[w];
+                        if (link.closest('[data-gtv-hidden="1"]')) continue;
+                        if (!link.hasAttribute('tabindex')) {
+                            link.setAttribute('tabindex', '0');
+                        }
+                        var innerFocusables = link.querySelectorAll('img, span, p, div, a, button');
+                        for (var k = 0; k < innerFocusables.length; k++) {
+                            innerFocusables[k].setAttribute('tabindex', '-1');
+                        }
+                    }
+                }
+
                 function ensureTvosFocusable() {
                     var items = document.querySelectorAll('div, span, li, button, a');
                     for (var i = 0; i < items.length; i++) {
                         var el = items[i];
                         if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') continue;
+                        if (el.closest('a[href*="PagePlayer"], a[href*="ids="]')) continue;
                         if (el.hasAttribute('tabindex')) continue;
                         if (isEpisodeOrLineButton(el) || isPlayTriggerButton(el)) {
                             el.setAttribute('tabindex', '0');
@@ -983,7 +1066,7 @@ class MainActivity : AppCompatActivity() {
                             setTimeout(refreshPosters, 250);
                             setTimeout(refreshPosters, 900);
                         }
-                        if (isTvMode() && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                        if (tvActive && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
                             e.preventDefault();
                             if (e.target.blur) e.target.blur();
                             if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
@@ -998,7 +1081,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }, true);
                     document.addEventListener('focusin', function(e) {
-                        if (isTvMode() && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                        if (tvActive && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
                             if (e.target.blur) e.target.blur();
                             if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
                                 window.GoldTvBridge.hideKeyboard();
@@ -1007,7 +1090,7 @@ class MainActivity : AppCompatActivity() {
                     }, true);
                     document.addEventListener('keydown', function(e) {
                         if (e.key === 'Enter' || e.keyCode === 13 || e.keyCode === 23) {
-                            if (isTvMode() && document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
+                            if (tvActive && document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
                                 e.preventDefault();
                                 document.activeElement.blur();
                                 if (window.GoldTvBridge && window.GoldTvBridge.hideKeyboard) {
@@ -1025,7 +1108,6 @@ class MainActivity : AppCompatActivity() {
                     }, true);
                 }
 
-                // [TV 전용] 검색창 자체만 포커스 차단 및 숨김, 좌측 여백 정리 (부모 컨테이너 숨김 금지)
                 function applyTvOnlyCleanup() {
                     var pageEl = document.querySelector('.page');
                     if (pageEl) {
@@ -1050,10 +1132,10 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function cleanDom() {
+                    tvActive = isTvMode();
                     ensureStyle();
 
-                    // TV 모드에서는 헤더/카테고리 바/키워드 부모 탐색 숨김을 끄고 목록이 사라지지 않게 보호
-                    if (!isTvMode()) {
+                    if (!tvActive) {
                         var headerCandidates = document.querySelectorAll('header, nav, div');
                         for (var h = 0; h < headerCandidates.length; h++) {
                             var hdr = headerCandidates[h];
@@ -1103,8 +1185,9 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
+
+                        applyMobileOnlyCleanup();
                     } else {
-                        // TV 전용: '시청기록' 텍스트 노드 자체만 최소 범위로 숨김 (부모 탐색 없음)
                         var tvCandidates = document.querySelectorAll('a, button, span, li, div');
                         for (var t = 0; t < tvCandidates.length; t++) {
                             var tvEl = tvCandidates[t];
@@ -1127,8 +1210,9 @@ class MainActivity : AppCompatActivity() {
                     applyCommonFilterCleanup();
                     refreshPosters();
 
-                    if (isTvMode()) {
+                    if (tvActive) {
                         applyTvOnlyCleanup();
+                        applyTvSidebarAndCardFocus();
                         ensureTvosFocusable();
                     } else if (isPlayerRoute()) {
                         ensureTvosFocusable();
