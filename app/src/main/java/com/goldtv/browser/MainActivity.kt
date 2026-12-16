@@ -565,21 +565,35 @@ class MainActivity : AppCompatActivity() {
                 ensureStyle();
                 window.open = function() { return null; };
 
+                function isTopSiteHeader(el) {
+                    if (!el || el === document.body || el === document.documentElement || el.id === 'app') return false;
+                    if (el.querySelector('video, iframe')) return false;
+                    var rect = el.getBoundingClientRect();
+                    return rect.height >= 26 && rect.height <= 95 &&
+                           rect.top >= -5 && rect.top <= 65 &&
+                           rect.width >= window.innerWidth * 0.65;
+                }
+
                 function isProtectedContainer(el) {
                     if (!el || el === document.body || el === document.documentElement || el.id === 'app') return true;
                     if (el.parentElement && el.parentElement.id === 'app') return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
                     if (el.querySelector('video, iframe')) return true;
+
+                    // 최상단 헤더 바(≡ 햄버거 + Gold TV 로고 + Q 돋보기)는 어떤 페이지에서든 보호하지 않음
+                    if (isTopSiteHeader(el)) return false;
+
                     if (el.offsetHeight > 320) return true;
 
-                    // 검색 결과 페이지(PageSearch)의 작품 카드는 TVOS 썸네일 로딩 전에도 절대 숨기지 않음
-                    if (location.href.indexOf('PageSearch') !== -1 &&
-                        el.tagName !== 'HEADER' && !el.closest('header') &&
-                        el.querySelector('img:not([src*=".gif"])')) {
-                        return true;
+                    // 검색 결과 페이지(PageSearch)의 하단 작품 카드는 썸네일 로딩 전에도 보호
+                    if (location.href.indexOf('PageSearch') !== -1) {
+                        var r = el.getBoundingClientRect();
+                        if (r.top > 65 && el.querySelector('img:not([src*=".gif"])')) {
+                            return true;
+                        }
                     }
 
-                    // 포스터 이미지가 들어있는 작품 카드 보호
+                    // 일반 페이지 포스터 카드 보호
                     var imgs = el.querySelectorAll('img');
                     for (var i = 0; i < imgs.length; i++) {
                         var src = (imgs[i].getAttribute('src') || '').toLowerCase();
@@ -624,14 +638,12 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 최상단 헤더 바(≡ 햄버거 + Gold TV 로고 + Q 돋보기) 영구 숨김
+                    // 1. 모든 페이지(홈, 카테고리, PageSearch, PagePlayer)에서 최상단 헤더 바 영구 숨김
                     var topBlocks = document.querySelectorAll('header, nav, div');
                     for (var h = 0; h < topBlocks.length; h++) {
                         var hdr = topBlocks[h];
-                        if (hdr.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(hdr)) continue;
-                        var rect = hdr.getBoundingClientRect();
-                        if (rect.height >= 28 && rect.height <= 90 && rect.top >= -5 && rect.top <= 55 &&
-                            rect.width >= window.innerWidth * 0.7) {
+                        if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
+                        if (isTopSiteHeader(hdr)) {
                             hideElement(hdr);
                         }
                     }
@@ -752,7 +764,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // 5. 플레이어 감지 및 상세페이지 최신 회차 자동 선택
+                function getUrlParam(name) {
+                    var m = location.href.match(new RegExp('[?&]' + name + '=([^&#]*)'));
+                    return m ? decodeURIComponent(m[1]) : '';
+                }
+
+                // 5. 플레이어 감지 및 PagePlayer 진입 시 최신 회차 자동 선택·재생
                 function syncPlayerAndAutoPlay() {
                     var hasActivePlayer = false;
                     var videos = document.querySelectorAll('video');
@@ -779,62 +796,85 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    var bodyTxt = document.body ? (document.body.innerText || '') : '';
-                    var isListPage = (
-                        location.href.indexOf('PageSearch') !== -1 ||
-                        bodyTxt.indexOf('Movie') !== -1 ||
-                        bodyTxt.indexOf('Drama') !== -1 ||
-                        bodyTxt.indexOf('Entertainment') !== -1 ||
-                        bodyTxt.indexOf('Education') !== -1 ||
-                        bodyTxt.indexOf('Anime') !== -1
-                    ) && !hasActivePlayer;
+                    var isPlayerPage = location.href.indexOf('PagePlayer') !== -1 || getUrlParam('ids') !== '';
+                    if (!isPlayerPage) {
+                        window._gtvAutoSelectedIds = null;
+                        window._gtvAutoClickCount = 0;
+                        return;
+                    }
 
-                    if (isListPage) {
-                        window._gtvLatestEpSelectedKey = null;
+                    var currentIds = getUrlParam('ids') || location.pathname;
+                    if (window._gtvAutoSelectedIds !== currentIds) {
+                        window._gtvAutoSelectedIds = currentIds;
+                        window._gtvAutoClickCount = 0;
+                    }
+
+                    // 이미 이 작품에서 최신 회차 자동 선택을 완료했다면 사용자의 수동 회차 변경을 유지
+                    if (window._gtvAutoClickCount >= 2) {
+                        if (hasActivePlayer) playVideoCleanly();
                         return;
                     }
 
                     var allNodes = document.querySelectorAll('button, a, li, div, span');
-                    var epItems = [];
+                    var taggedItems = [];
+                    var plainNumberItems = [];
+
                     for (var i = 0; i < allNodes.length; i++) {
                         var el = allNodes[i];
                         if (el.getAttribute('data-gtv-hidden') === '1' || el.closest('[data-gtv-hidden="1"]')) continue;
-                        if (el.children.length > 3) continue;
-                        var cardImg = el.querySelector('img');
-                        if (cardImg && (cardImg.offsetHeight > 90 || cardImg.naturalHeight > 90)) continue;
+                        if (el.closest('header, footer, nav')) continue;
+                        if (el.children.length > 2) continue;
+
+                        var rect = el.getBoundingClientRect();
+                        if (rect.width < 22 || rect.width > 240 || rect.height < 18 || rect.height > 80) continue;
 
                         var txt = (el.innerText || '').trim();
-                        if (txt.length === 0 || txt.length > 35) continue;
+                        if (txt.length === 0 || txt.length > 24) continue;
 
-                        var m = txt.match(/^(?:제\s*)?(\d{1,6})\s*(?:화|회|부|편)$|^EP\.?\s*(\d{1,6})$/i);
-                        if (m) {
-                            var num = parseInt(m[1] || m[2], 10);
-                            if (!isNaN(num)) {
-                                var clickBox = getClickableTarget(el);
-                                epItems.push({ el: el, box: clickBox, num: num });
+                        var mTag = txt.match(/^(?:제\s*)?(\d{1,5})\s*(?:화|회|부|편)$|^EP\.?\s*(\d{1,5})$/i);
+                        if (mTag) {
+                            var numTag = parseInt(mTag[1] || mTag[2], 10);
+                            if (!isNaN(numTag) && numTag >= 1 && numTag <= 5000) {
+                                taggedItems.push({ el: el, box: getClickableTarget(el), num: numTag });
+                            }
+                            continue;
+                        }
+
+                        var mNum = txt.match(/^0?(\d{1,4})$/);
+                        if (mNum) {
+                            var numPlain = parseInt(mNum[1], 10);
+                            if (!isNaN(numPlain) && numPlain >= 1 && numPlain <= 2000) {
+                                plainNumberItems.push({ el: el, box: getClickableTarget(el), num: numPlain });
                             }
                         }
                     }
 
-                    if (epItems.length >= 2) {
+                    var epItems = taggedItems.length > 0 ? taggedItems : (plainNumberItems.length >= 2 ? plainNumberItems : []);
+
+                    if (epItems.length >= 1) {
                         var bestEp = epItems[0];
                         for (var c = 1; c < epItems.length; c++) {
                             if (epItems[c].num > bestEp.num) {
                                 bestEp = epItems[c];
                             }
                         }
-                        var heading = document.querySelector('h1, h2, h3');
-                        var titleText = heading ? (heading.innerText || '').trim() : '';
-                        var epKey = location.href + '|' + titleText + '|' + epItems.length;
 
-                        if (window._gtvLatestEpSelectedKey !== epKey) {
-                            window._gtvLatestEpSelectedKey = epKey;
-                            if (!isPillActive(bestEp.box) && !isPillActive(bestEp.el)) {
-                                bestEp.box.click();
-                            }
-                            setTimeout(playVideoCleanly, 500);
-                            setTimeout(playVideoCleanly, 1300);
+                        var currentG = getUrlParam('g');
+                        if (currentG === String(bestEp.num)) {
+                            window._gtvAutoClickCount = 2;
+                            if (hasActivePlayer) playVideoCleanly();
+                            return;
                         }
+
+                        window._gtvAutoClickCount = (window._gtvAutoClickCount || 0) + 1;
+                        try {
+                            bestEp.box.click();
+                            if (bestEp.el !== bestEp.box) bestEp.el.click();
+                        } catch (e) {}
+
+                        setTimeout(playVideoCleanly, 450);
+                        setTimeout(playVideoCleanly, 1200);
+                        setTimeout(playVideoCleanly, 2200);
                     } else if (hasActivePlayer) {
                         playVideoCleanly();
                     }
@@ -847,12 +887,13 @@ class MainActivity : AppCompatActivity() {
                     var bootTicks = 0;
                     window._gtvBootTimer = setInterval(function() {
                         cleanDom();
+                        syncPlayerAndAutoPlay();
                         bootTicks++;
                         if (bootTicks > 65) {
                             clearInterval(window._gtvBootTimer);
                             window._gtvBootTimer = null;
                         }
-                    }, 60);
+                    }, 80);
                 }
 
                 if (!window._goldtvObserver) {
