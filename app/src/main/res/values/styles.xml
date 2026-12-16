@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#121212</item>
+        <item name="android:colorBackground">#121212</item>
+        <item name="colorPrimary">#1C1C1E</item>
+        <item name="colorPrimaryDark">#121212</item>
+        <item name="colorAccent">#FFD700</item>
+    </style>
+
+    <style name="TopMenuButton" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:minWidth">46dp</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:layout_marginHorizontal">2dp</item>
+        <item name="android:textColor">#E0E0E0</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:focusable">true</item>
+        <item name="android:focusableInTouchMode">false</item>
+    </style>
+</resources>
