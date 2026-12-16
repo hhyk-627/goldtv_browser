@@ -549,7 +549,6 @@ class MainActivity : AppCompatActivity() {
                             a[href*="toto"], a[href*="casino"], a[href*="bet"],
                             a[target="_blank"],
                             img[src*=".gif"],
-                            header,
                             footer,
                             [data-gtv-hidden="1"] {
                                 display: none !important;
@@ -598,17 +597,23 @@ class MainActivity : AppCompatActivity() {
                     return location.href.indexOf('PagePlayer') !== -1 || /[?&]ids=/.test(location.href);
                 }
 
+                function isRootWrapper(el) {
+                    if (!el || el === document.body || el === document.documentElement || el.id === 'app') return true;
+                    if (el.parentElement && el.parentElement.id === 'app') return true;
+                    if (el.tagName === 'MAIN' || el.querySelector('main, video, iframe')) return true;
+                    return false;
+                }
+
                 function containsEpisodeTokens(txt) {
                     if (!txt) return false;
                     if (/(?:제\s*)?\d+\s*(?:화|회|부|편)|EP\.?\s*\d+/i.test(txt)) return true;
+                    if (/\b\d{1,4}[\/\.\-]\d{1,2}(?:[\/\.\-]\d{1,4})?\b/.test(txt)) return true;
                     var nums = txt.match(/\b\d{1,3}\b/g);
                     return nums !== null && nums.length >= 2;
                 }
 
                 function isTopSiteHeader(el) {
-                    if (!el || el === document.body || el === document.documentElement || el.id === 'app') return false;
-                    if (el.querySelector('video, iframe')) return false;
-                    if (el.tagName === 'HEADER') return true;
+                    if (isRootWrapper(el)) return false;
 
                     var txt = (el.innerText || '').trim();
                     if (txt.indexOf('연관영상') !== -1 ||
@@ -620,8 +625,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (containsEpisodeTokens(txt)) return false;
 
-                    // 로고(<img>) 또는 메뉴/돋보기 아이콘(<svg>)이 실제로 들어있는 최상단 바만 헤더로 판별
-                    // (로딩 중인 빈 회차 컨테이너 오인 방지)
+                    // 로고(<img>) 또는 메뉴/돋보기 아이콘(<svg>)이 들어있는 최상단 네비게이션 바만 판별
                     if (!el.querySelector('img, svg')) return false;
 
                     var rect = el.getBoundingClientRect();
@@ -632,10 +636,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function isProtectedContainer(el) {
-                    if (!el || el === document.body || el === document.documentElement || el.id === 'app') return true;
-                    if (el.parentElement && el.parentElement.id === 'app') return true;
+                    if (isRootWrapper(el)) return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
-                    if (el.querySelector('video, iframe')) return true;
 
                     if (isTopSiteHeader(el)) return false;
 
@@ -646,7 +648,6 @@ class MainActivity : AppCompatActivity() {
                         return true;
                     }
 
-                    // 회차 목록 보호는 PagePlayer 내부에서만 적용 (하단 사업자번호 숫자 오인 방지)
                     if (isPlayerRoute() && containsEpisodeTokens(txt)) {
                         return true;
                     }
@@ -681,13 +682,14 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
-                function forceHideFooterElement(el) {
-                    if (!el || el === document.body || el === document.documentElement || el.id === 'app') return;
-                    if (el.querySelector('video, iframe')) return;
-                    var txt = el.innerText || '';
-                    if (txt.indexOf('Movie') !== -1 || txt.indexOf('Drama') !== -1 ||
-                        txt.indexOf('Entertainment') !== -1 || txt.indexOf('Education') !== -1 ||
-                        txt.indexOf('Anime') !== -1) return;
+                function hideSmallFooterBlock(el) {
+                    if (isRootWrapper(el)) return;
+                    if (el.offsetHeight > 180) return;
+                    if (el.querySelectorAll('a').length > 12) return;
+                    var imgs = el.querySelectorAll('img');
+                    for (var i = 0; i < imgs.length; i++) {
+                        if (imgs[i].offsetHeight > 60) return;
+                    }
                     el.setAttribute('data-gtv-hidden', '1');
                     el.style.setProperty('display', 'none', 'important');
                 }
@@ -736,7 +738,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 2. 모든 페이지 하단 사업자정보, 고객센터, 배너문의, 스포츠분석 최우선 강제 삭제
+                    // 2. 모든 페이지 하단 사업자정보, 고객센터, 배너문의, 스포츠분석 작은 블록만 안전하게 삭제
                     var badKeywords = [
                         '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
                         '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
@@ -745,31 +747,23 @@ class MainActivity : AppCompatActivity() {
                     var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
                     for (var i = 0; i < blocks.length; i++) {
                         var el = blocks[i];
-                        if (el.getAttribute('data-gtv-hidden') === '1') continue;
-                        if (el.querySelector('video, iframe')) continue;
+                        if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
                         var text = (el.innerText || '').trim();
-                        if (text.length > 0 && text.length < 360) {
+                        if (text.length > 0 && text.length < 260) {
                             for (var k = 0; k < badKeywords.length; k++) {
                                 if (text.indexOf(badKeywords[k]) !== -1) {
                                     var target = el;
-                                    while (target.parentElement &&
-                                           target.parentElement !== document.body &&
-                                           target.parentElement.id !== 'app' &&
-                                           !target.parentElement.querySelector('video, iframe')) {
-                                        var pTxt = target.parentElement.innerText || '';
-                                        if (target.parentElement.offsetHeight > 0 &&
-                                            target.parentElement.offsetHeight < 320 &&
-                                            pTxt.indexOf('Movie') === -1 &&
-                                            pTxt.indexOf('Drama') === -1 &&
-                                            pTxt.indexOf('Entertainment') === -1 &&
-                                            pTxt.indexOf('Education') === -1 &&
-                                            pTxt.indexOf('Anime') === -1) {
-                                            target = target.parentElement;
+                                    while (target.parentElement && !isRootWrapper(target.parentElement)) {
+                                        var p = target.parentElement;
+                                        if (p.offsetHeight > 0 && p.offsetHeight <= 150 &&
+                                            p.querySelectorAll('a').length <= 12 &&
+                                            (p.innerText || '').trim().length < 320) {
+                                            target = p;
                                         } else {
                                             break;
                                         }
                                     }
-                                    forceHideFooterElement(target);
+                                    hideSmallFooterBlock(target);
                                     break;
                                 }
                             }
@@ -784,7 +778,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // PagePlayer에서는 회차 목록·라인 선택·추천 카드를 보호하기 위해 아래 목록 정리 로직 건너뜀
+                    // PagePlayer에서는 회차 목록·라인 선택·추천 카드를 보호하기 위해 아래 목록 정리 건너뜀
                     if (isPlayerRoute()) {
                         return;
                     }
@@ -863,6 +857,168 @@ class MainActivity : AppCompatActivity() {
                     return m ? decodeURIComponent(m[1]) : '';
                 }
 
+                // 회차 번호(제 5 화, 56화, 261215화, 1, 2, 3) 및 날짜형 회차(16/12/26, 2026-12-16, 12/16) 모두 수집
+                function collectEpisodeCandidates() {
+                    var allNodes = document.querySelectorAll('button, a, li, div, span');
+                    var taggedItems = [];
+                    var date3Items = [];
+                    var date2Items = [];
+                    var plainNumberItems = [];
+
+                    for (var i = 0; i < allNodes.length; i++) {
+                        var el = allNodes[i];
+                        if (el.getAttribute('data-gtv-hidden') === '1' || el.closest('[data-gtv-hidden="1"]')) continue;
+                        if (el.closest('footer, nav')) continue;
+                        if (el.children.length > 2) continue;
+                        if (el.querySelector('img')) continue;
+
+                        var rect = el.getBoundingClientRect();
+                        if (rect.width < 20 || rect.width > 260 || rect.height < 18 || rect.height > 85) continue;
+
+                        var txt = (el.innerText || '').trim();
+                        if (txt.length === 0 || txt.length > 26) continue;
+
+                        // 1) 일반 회차 표기 (제 5 화, 56화, 제 261215 화, EP.5)
+                        var mTag = txt.match(/^(?:제\s*)?(\d{1,6})\s*(?:화|회|부|편)$|^EP\.?\s*(\d{1,6})$/i);
+                        if (mTag) {
+                            var numTag = parseInt(mTag[1] || mTag[2], 10);
+                            if (!isNaN(numTag) && numTag >= 1) {
+                                taggedItems.push({ el: el, box: getClickableTarget(el), score: numTag });
+                            }
+                            continue;
+                        }
+
+                        // 2) 3단 날짜 표기 (16/12/26, 26/12/16, 2026-12-16, 2026.12.16)
+                        var mDate3 = txt.match(/^(?:제\s*)?(\d{1,4})[\/\.\-](\d{1,2})[\/\.\-](\d{1,4})(?:\s*(?:화|회|부|편))?$/);
+                        if (mDate3) {
+                            var p1 = parseInt(mDate3[1], 10);
+                            var p2 = parseInt(mDate3[2], 10);
+                            var p3 = parseInt(mDate3[3], 10);
+                            date3Items.push({
+                                el: el,
+                                box: getClickableTarget(el),
+                                p1: p1,
+                                p2: p2,
+                                p3: p3,
+                                len1: mDate3[1].length
+                            });
+                            continue;
+                        }
+
+                        // 3) 2단 날짜 표기 (12/16, 12.16, 12-16)
+                        var mDate2 = txt.match(/^(?:제\s*)?(\d{1,2})[\/\.\-](\d{1,2})(?:\s*(?:화|회|부|편))?$/);
+                        if (mDate2) {
+                            var mPart = parseInt(mDate2[1], 10);
+                            var dPart = parseInt(mDate2[2], 10);
+                            if (mPart >= 1 && mPart <= 12 && dPart >= 1 && dPart <= 31) {
+                                date2Items.push({
+                                    el: el,
+                                    box: getClickableTarget(el),
+                                    m: mPart,
+                                    d: dPart
+                                });
+                            }
+                            continue;
+                        }
+
+                        // 4) 순수 숫자 회차 버튼 (1, 2, 3, ..., 56)
+                        var mNum = txt.match(/^0?(\d{1,3})$/);
+                        if (mNum) {
+                            var numPlain = parseInt(mNum[1], 10);
+                            if (!isNaN(numPlain) && numPlain >= 1 && numPlain <= 500) {
+                                var boxPlain = getClickableTarget(el);
+                                plainNumberItems.push({
+                                    el: el,
+                                    box: boxPlain,
+                                    parent: boxPlain.parentElement,
+                                    score: numPlain
+                                });
+                            }
+                        }
+                    }
+
+                    if (taggedItems.length > 0) return taggedItems;
+
+                    // 3단 날짜형(16/12/26 vs 26/12/16 vs 2026-12-16) 판별 후 YYYYMMDD 점수로 변환
+                    if (date3Items.length > 0) {
+                        var hasDayFirst = false;
+                        var hasYearFirst = false;
+                        for (var a = 0; a < date3Items.length; a++) {
+                            var it = date3Items[a];
+                            if (it.len1 === 4 || (it.p1 >= 20 && it.p3 <= 31)) {
+                                hasYearFirst = true;
+                            } else if (it.p1 > 12 && it.p1 <= 31) {
+                                hasDayFirst = true;
+                            }
+                        }
+
+                        var converted3 = [];
+                        for (var b = 0; b < date3Items.length; b++) {
+                            var d3 = date3Items[b];
+                            var year, month, day;
+                            if (d3.len1 === 4) {
+                                year = d3.p1;
+                                month = d3.p2;
+                                day = d3.p3;
+                            } else if (hasYearFirst && !hasDayFirst) {
+                                year = 2000 + d3.p1;
+                                month = d3.p2;
+                                day = d3.p3;
+                            } else {
+                                // 기본 DD/MM/YY (예: 16/12/26 -> 2026년 12월 16일)
+                                day = d3.p1;
+                                month = d3.p2;
+                                year = 2000 + d3.p3;
+                            }
+                            converted3.push({
+                                el: d3.el,
+                                box: d3.box,
+                                score: year * 10000 + month * 100 + day
+                            });
+                        }
+                        return converted3;
+                    }
+
+                    // 2단 날짜형(12/16) 변환 (연말 12월과 연초 1월이 함께 있으면 1월을 최신으로 처리)
+                    if (date2Items.length > 0) {
+                        var hasDec = false;
+                        var hasJan = false;
+                        for (var x = 0; x < date2Items.length; x++) {
+                            if (date2Items[x].m === 12) hasDec = true;
+                            if (date2Items[x].m === 1) hasJan = true;
+                        }
+                        var converted2 = [];
+                        for (var y = 0; y < date2Items.length; y++) {
+                            var d2 = date2Items[y];
+                            var adjMonth = (hasDec && hasJan && d2.m <= 2) ? (d2.m + 12) : d2.m;
+                            converted2.push({
+                                el: d2.el,
+                                box: d2.box,
+                                score: adjMonth * 100 + d2.d
+                            });
+                        }
+                        return converted2;
+                    }
+
+                    if (plainNumberItems.length >= 2) {
+                        var groupedPlain = [];
+                        for (var p = 0; p < plainNumberItems.length; p++) {
+                            var sameParentCount = 0;
+                            for (var q = 0; q < plainNumberItems.length; q++) {
+                                if (plainNumberItems[p].parent === plainNumberItems[q].parent) {
+                                    sameParentCount++;
+                                }
+                            }
+                            if (sameParentCount >= 2) {
+                                groupedPlain.push(plainNumberItems[p]);
+                            }
+                        }
+                        return groupedPlain;
+                    }
+
+                    return [];
+                }
+
                 function ensureIframeAutoplayAttr() {
                     var iframes = document.querySelectorAll('iframe');
                     for (var f = 0; f < iframes.length; f++) {
@@ -914,7 +1070,7 @@ class MainActivity : AppCompatActivity() {
                     window._gtvScheduledEpKey = epKey;
                     window._gtvActiveEpKey = epKey;
 
-                    var delays = [1400, 2600, 3800, 5200];
+                    var delays = [1200, 2300, 3500, 4800];
                     for (var d = 0; d < delays.length; d++) {
                         (function(delayMs) {
                             setTimeout(function() {
@@ -924,7 +1080,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // PagePlayer 진입 시: 1) 최신 회차 먼저 클릭 -> 2) 회차 로드 후 무음일 때만 재생 화면 터치
+                // PagePlayer 진입 시: 1) 전체 회차(숫자형·날짜형) 렌더 대기 후 최신 회차 클릭 -> 2) 재생 화면 터치
                 function syncPlayerAndAutoPlay() {
                     var hasActivePlayer = false;
                     var videos = document.querySelectorAll('video');
@@ -953,7 +1109,8 @@ class MainActivity : AppCompatActivity() {
 
                     if (!isPlayerRoute()) {
                         window._gtvCurrentIds = null;
-                        window._gtvClickedBestEpForIds = null;
+                        window._gtvPlayerRouteEnterTs = 0;
+                        window._gtvClickedBestScoreForIds = null;
                         window._gtvScheduledEpKey = null;
                         window._gtvActiveEpKey = null;
                         return;
@@ -962,101 +1119,49 @@ class MainActivity : AppCompatActivity() {
                     var currentIds = getUrlParam('ids') || location.pathname;
                     if (window._gtvCurrentIds !== currentIds) {
                         window._gtvCurrentIds = currentIds;
-                        window._gtvClickedBestEpForIds = null;
+                        window._gtvPlayerRouteEnterTs = Date.now();
+                        window._gtvClickedBestScoreForIds = null;
                         window._gtvScheduledEpKey = null;
                         window._gtvActiveEpKey = null;
                     }
 
                     var currentG = getUrlParam('g');
-
-                    // 이미 이 작품에서 최신 회차를 1회 클릭한 뒤라면, 이후 사용자가 선택한 회차 기준으로 재생만 보조
-                    if (window._gtvClickedBestEpForIds === currentIds) {
-                        if (hasActivePlayer) {
-                            schedulePlaybackAttempts(currentIds + '|' + currentG);
-                        }
-                        return;
-                    }
-
-                    var allNodes = document.querySelectorAll('button, a, li, div, span');
-                    var taggedItems = [];
-                    var plainNumberItems = [];
-
-                    for (var i = 0; i < allNodes.length; i++) {
-                        var el = allNodes[i];
-                        if (el.getAttribute('data-gtv-hidden') === '1' || el.closest('[data-gtv-hidden="1"]')) continue;
-                        if (el.closest('header, footer, nav')) continue;
-                        if (el.children.length > 2) continue;
-                        if (el.querySelector('img')) continue;
-
-                        var rect = el.getBoundingClientRect();
-                        if (rect.width < 20 || rect.width > 240 || rect.height < 18 || rect.height > 80) continue;
-
-                        var txt = (el.innerText || '').trim();
-                        if (txt.length === 0 || txt.length > 24) continue;
-
-                        var mTag = txt.match(/^(?:제\s*)?(\d{1,4})\s*(?:화|회|부|편)$|^EP\.?\s*(\d{1,4})$/i);
-                        if (mTag) {
-                            var numTag = parseInt(mTag[1] || mTag[2], 10);
-                            if (!isNaN(numTag) && numTag >= 1 && numTag <= 5000) {
-                                taggedItems.push({ el: el, box: getClickableTarget(el), num: numTag });
-                            }
-                            continue;
-                        }
-
-                        var mNum = txt.match(/^0?(\d{1,3})$/);
-                        if (mNum) {
-                            var numPlain = parseInt(mNum[1], 10);
-                            if (!isNaN(numPlain) && numPlain >= 1 && numPlain <= 500) {
-                                var boxPlain = getClickableTarget(el);
-                                plainNumberItems.push({
-                                    el: el,
-                                    box: boxPlain,
-                                    parent: boxPlain.parentElement,
-                                    num: numPlain
-                                });
-                            }
-                        }
-                    }
-
-                    var epItems = [];
-                    if (taggedItems.length > 0) {
-                        epItems = taggedItems;
-                    } else if (plainNumberItems.length >= 2) {
-                        for (var p = 0; p < plainNumberItems.length; p++) {
-                            var sameParentCount = 0;
-                            for (var q = 0; q < plainNumberItems.length; q++) {
-                                if (plainNumberItems[p].parent === plainNumberItems[q].parent) {
-                                    sameParentCount++;
-                                }
-                            }
-                            if (sameParentCount >= 2) {
-                                epItems.push(plainNumberItems[p]);
-                            }
-                        }
-                    }
+                    var epItems = collectEpisodeCandidates();
 
                     if (epItems.length >= 1) {
                         var bestEp = epItems[0];
                         for (var c = 1; c < epItems.length; c++) {
-                            if (epItems[c].num > bestEp.num) {
+                            if (epItems[c].score > bestEp.score) {
                                 bestEp = epItems[c];
                             }
                         }
 
-                        // 1단계: 최신 회차 버튼 무조건 1회 클릭 실행
-                        window._gtvClickedBestEpForIds = currentIds;
-                        fireFullClick(bestEp.box);
-                        if (bestEp.el !== bestEp.box) {
-                            fireFullClick(bestEp.el);
+                        // Vue가 나머지 회차 버튼들을 마저 그릴 수 있도록 최소 400ms 대기
+                        var elapsed = Date.now() - (window._gtvPlayerRouteEnterTs || 0);
+                        if (epItems.length === 1 && elapsed < 450) {
+                            return;
                         }
 
-                        // 2단계: 최신 회차 클릭 후 플레이어 재생 시도 예약
-                        var targetG = getUrlParam('g') || String(bestEp.num);
-                        schedulePlaybackAttempts(currentIds + '|' + targetG);
+                        // 아직 클릭하지 않았거나, 방금 더 최신 회차/날짜 버튼이 추가로 렌더링된 경우 최신 회차 클릭
+                        var clickedKey = currentIds + '|' + bestEp.score;
+                        if (window._gtvClickedBestScoreForIds !== clickedKey && elapsed < 3500) {
+                            window._gtvClickedBestScoreForIds = clickedKey;
+                            fireFullClick(bestEp.box);
+                            if (bestEp.el !== bestEp.box) {
+                                fireFullClick(bestEp.el);
+                            }
+                            schedulePlaybackAttempts(currentIds + '|' + bestEp.score + '|' + currentG);
+                            return;
+                        }
+
+                        if (hasActivePlayer) {
+                            schedulePlaybackAttempts(currentIds + '|' + (currentG || bestEp.score));
+                        }
                     } else if (hasActivePlayer) {
-                        // 회차 버튼이 없는 영화/단편인 경우 바로 재생 시도 예약
-                        window._gtvClickedBestEpForIds = currentIds;
-                        schedulePlaybackAttempts(currentIds + '|single');
+                        var elapsedNoEp = Date.now() - (window._gtvPlayerRouteEnterTs || 0);
+                        if (elapsedNoEp >= 600) {
+                            schedulePlaybackAttempts(currentIds + '|single');
+                        }
                     }
                 }
 
