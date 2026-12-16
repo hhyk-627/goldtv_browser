@@ -669,7 +669,7 @@ class MainActivity : AppCompatActivity() {
                     if (isTopSiteHeader(el)) return false;
 
                     if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return true;
-                    if (el.offsetHeight > 320) return true;
+                    if (el.offsetHeight > 360) return true;
 
                     var txt = el.innerText || '';
                     if (txt.indexOf('연관영상') !== -1 || txt.indexOf('라인') !== -1) {
@@ -705,7 +705,7 @@ class MainActivity : AppCompatActivity() {
                     return el.closest('button, a, li') || el;
                 }
 
-                // 모든 직계 자식이 짧은 필터 알약(높이 65px 이하, 이미지/제목 없음)으로만 이루어진 컨테이너인지 검증
+                // 직계 자식이 모두 짧은 필터 버튼(높이 78px 이하, 이미지/제목 없음)으로만 이루어진 행인지 검증
                 function isPurePillGroup(el) {
                     if (!el || isRootWrapper(el)) return false;
                     if (el.querySelector('img, video, iframe, input, h1, h2, h3')) return false;
@@ -717,7 +717,7 @@ class MainActivity : AppCompatActivity() {
                     var validCount = 0;
                     for (var i = 0; i < kids.length; i++) {
                         var k = kids[i];
-                        if (k.offsetHeight <= 0 || k.offsetHeight > 68) return false;
+                        if (k.offsetHeight <= 0 || k.offsetHeight > 78) return false;
                         if (k.offsetWidth > window.innerWidth * 0.65) return false;
                         var kt = (k.innerText || '').trim();
                         if (kt.length === 0 || kt.length > 18) return false;
@@ -776,6 +776,9 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 function armPlaybackForSelectedEpisode() {
+                    // 긴 회차 목록 아래쪽에서 클릭했을 때도 플레이어가 화면에 보이도록 상단으로 복귀
+                    window.scrollTo(0, 0);
+
                     var token = String(Date.now()) + '_' + Math.random();
                     window._gtvEpisodePlayToken = token;
                     var delays = [1100, 2200, 3400, 4600];
@@ -798,6 +801,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         return;
                     }
+                    window.scrollTo(0, 0);
                     var center = getPlayerIframeCenterNorm();
                     if (center && window.GoldTvBridge && window.GoldTvBridge.togglePlayerTap) {
                         window.GoldTvBridge.togglePlayerTap(center.x, center.y);
@@ -941,7 +945,7 @@ class MainActivity : AppCompatActivity() {
                         var pillLabel = (pill.innerText || '').trim();
                         if (pillLabel === '전체' || pillLabel === '최신순') {
                             var clickPill = getClickableTarget(pill);
-                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= 65 &&
+                            if (clickPill.offsetHeight > 0 && clickPill.offsetHeight <= 78 &&
                                 clickPill.dataset.gtvAppliedRoute !== routeKey) {
                                 clickPill.dataset.gtvAppliedRoute = routeKey;
                                 clickPill.click();
