@@ -179,6 +179,8 @@ class MainActivity : AppCompatActivity() {
         val btnDoSearch: Button = findViewById(R.id.btnDoSearch)
         val btnCloseSearch: Button = findViewById(R.id.btnCloseSearch)
 
+        etSearch.hint = "작품명 입력 (예: 시그널 / 초성 미지원)"
+
         btnDoSearch.setOnClickListener {
             executeSiteSearch(etSearch.text.toString().trim())
         }
@@ -213,11 +215,22 @@ class MainActivity : AppCompatActivity() {
         imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
     }
 
+    private fun isChosungOnly(text: String): Boolean {
+        val cleaned = text.replace("\\s+".toRegex(), "")
+        if (cleaned.isEmpty()) return false
+        return cleaned.all { it in '\u3131'..'\u314E' }
+    }
+
     private fun executeSiteSearch(keyword: String) {
         if (keyword.isEmpty()) {
             Toast.makeText(this, "검색어를 입력해 주세요", Toast.LENGTH_SHORT).show()
             return
         }
+        if (isChosungOnly(keyword)) {
+            Toast.makeText(this, "초성 검색은 지원되지 않습니다. 완성된 글자로 입력해 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(etSearch.windowToken, 0)
         btnFullscreen.visibility = View.GONE
@@ -232,57 +245,67 @@ class MainActivity : AppCompatActivity() {
                 var query = "$escaped";
                 window._gtvSearchMode = true;
 
+                function unhideNode(node) {
+                    if (!node || node === document.body || node === document.documentElement) return;
+                    node.removeAttribute('data-gtv-hidden');
+                    node.style.removeProperty('display');
+                    node.style.removeProperty('visibility');
+                    node.style.removeProperty('height');
+                    node.style.removeProperty('max-height');
+                }
+
                 function unhideTree(root) {
                     if (!root) return;
-                    root.removeAttribute('data-gtv-hidden');
-                    root.style.removeProperty('display');
-                    root.style.removeProperty('visibility');
-                    root.style.removeProperty('height');
-                    root.style.removeProperty('max-height');
-                    var children = root.querySelectorAll('[data-gtv-hidden="1"]');
-                    for (var i = 0; i < children.length; i++) {
-                        children[i].removeAttribute('data-gtv-hidden');
-                        children[i].style.removeProperty('display');
-                        children[i].style.removeProperty('visibility');
-                        children[i].style.removeProperty('height');
-                        children[i].style.removeProperty('max-height');
+                    unhideNode(root);
+                    var list = root.querySelectorAll('[data-gtv-hidden="1"]');
+                    for (var i = 0; i < list.length; i++) {
+                        unhideNode(list[i]);
                     }
                 }
 
-                // 1. 숨겨진 헤더 및 모든 자식 요소 복원 후 검색(돋보기) 버튼 클릭
+                function fireClick(el) {
+                    if (!el) return;
+                    var target = el.closest('button, a, [role="button"]') || el;
+                    try { target.click(); } catch (e) {}
+                    try {
+                        target.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
+                    } catch (e) {}
+                }
+
+                // 1. 숨겨진 상단 헤더를 잠시 열어 돋보기 버튼 클릭
                 var header = document.querySelector('[data-gtv-site-header="1"]') || document.querySelector('header');
                 if (header) {
                     unhideTree(header);
-                    var clickables = header.querySelectorAll('button, a, svg, i, span, div');
-                    var rightmost = null;
+                    var icons = header.querySelectorAll('button, a, svg, i, span, div');
+                    var searchBtn = null;
                     var maxLeft = -1;
-                    for (var k = 0; k < clickables.length; k++) {
-                        var el = clickables[k];
+                    for (var k = 0; k < icons.length; k++) {
+                        var el = icons[k];
                         var cls = (el.className || '').toString().toLowerCase();
                         var aria = (el.getAttribute('aria-label') || '').toLowerCase();
                         if (cls.indexOf('search') !== -1 || aria.indexOf('search') !== -1) {
-                            (el.closest('button, a') || el).click();
-                            rightmost = null;
+                            searchBtn = el;
                             break;
                         }
                         var r = el.getBoundingClientRect();
-                        if (r.width > 10 && r.width < 80 && r.height > 10 && r.height < 80 && r.left > maxLeft) {
+                        if (r.width >= 12 && r.width <= 70 && r.height >= 12 && r.height <= 70 && r.left > maxLeft) {
                             maxLeft = r.left;
-                            rightmost = el;
+                            searchBtn = el;
                         }
                     }
-                    if (rightmost) {
-                        (rightmost.closest('button, a') || rightmost).click();
+                    if (searchBtn) {
+                        fireClick(searchBtn);
                     }
                 }
 
-                // 2. Vue 검색 입력창에 검색어 주입 및 제출 실행
-                setTimeout(function() {
-                    var inputs = document.querySelectorAll('input[type="text"], input[type="search"], input:not([type])');
+                // 2. Vue 검색 입력창에 검색어 주입 및 검색 실행 (최대 2회 재시도)
+                function submitToVueInput(attempt) {
+                    var inputs = document.querySelectorAll('input');
                     var targetInput = null;
                     for (var i = 0; i < inputs.length; i++) {
                         var inp = inputs[i];
-                        if (inp.type === 'hidden') continue;
+                        var t = (inp.type || 'text').toLowerCase();
+                        if (t === 'hidden' || t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit') continue;
                         targetInput = inp;
                         var ph = (inp.placeholder || '').toLowerCase();
                         if (ph.indexOf('검색') !== -1 || ph.indexOf('search') !== -1 || inp.offsetParent !== null) {
@@ -290,49 +313,65 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    if (targetInput) {
-                        var p = targetInput.parentElement;
-                        while (p && p !== document.body) {
-                            unhideTree(p);
-                            p = p.parentElement;
+                    if (!targetInput) {
+                        if (attempt < 5) {
+                            setTimeout(function() { submitToVueInput(attempt + 1); }, 180);
                         }
-
-                        targetInput.focus();
-                        var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                        setter.call(targetInput, query);
-                        targetInput.dispatchEvent(new Event('input', { bubbles: true }));
-                        targetInput.dispatchEvent(new Event('change', { bubbles: true }));
-
-                        var keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
-                        targetInput.dispatchEvent(new KeyboardEvent('keydown', keyOpts));
-                        targetInput.dispatchEvent(new KeyboardEvent('keypress', keyOpts));
-                        targetInput.dispatchEvent(new KeyboardEvent('keyup', keyOpts));
-
-                        var form = targetInput.closest('form');
-                        if (form) {
-                            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-                        }
-
-                        var wrap = targetInput.parentElement;
-                        if (wrap) {
-                            var btns = wrap.querySelectorAll('button, a, svg, i, span');
-                            for (var s = 0; s < btns.length; s++) {
-                                if (btns[s] !== targetInput && !btns[s].contains(targetInput)) {
-                                    (btns[s].closest('button, a') || btns[s]).click();
-                                }
-                            }
-                        }
+                        return;
                     }
 
-                    // 검색 결과 렌더링 후 헤더 로고 바만 다시 숨김
+                    // 검색창 및 상위 래퍼가 숨겨지지 않도록 보장
+                    var p = targetInput;
+                    while (p && p !== document.body) {
+                        unhideNode(p);
+                        p = p.parentElement;
+                    }
+
+                    targetInput.focus();
+                    var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                    setter.call(targetInput, query);
+
+                    targetInput.dispatchEvent(new Event('compositionstart', { bubbles: true }));
+                    targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    targetInput.dispatchEvent(new Event('compositionend', { bubbles: true }));
+                    targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+
+                    var enterOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                    targetInput.dispatchEvent(new KeyboardEvent('keydown', enterOpts));
+                    targetInput.dispatchEvent(new KeyboardEvent('keypress', enterOpts));
+                    targetInput.dispatchEvent(new KeyboardEvent('keyup', enterOpts));
+
+                    var form = targetInput.closest('form');
+                    if (form) {
+                        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    }
+
+                    // 입력창 주변의 검색 실행 아이콘/버튼 클릭
+                    var container = targetInput.parentElement;
+                    for (var up = 0; up < 2 && container; up++) {
+                        var btns = container.querySelectorAll('button, a, svg, i, span');
+                        for (var s = 0; s < btns.length; s++) {
+                            var b = btns[s];
+                            if (b === targetInput || b.contains(targetInput)) continue;
+                            var bTxt = (b.innerText || '').trim();
+                            if (bTxt === '' || bTxt === '검색' || b.tagName.toLowerCase() === 'svg' || b.tagName.toLowerCase() === 'button') {
+                                fireClick(b);
+                            }
+                        }
+                        container = container.parentElement;
+                    }
+
+                    // 검색 완료 후 로고 헤더만 다시 숨김 (검색 결과 화면 유지)
                     setTimeout(function() {
                         window._gtvSearchMode = false;
-                        if (header && (!targetInput || !header.contains(targetInput))) {
+                        if (header && !header.querySelector('input')) {
                             header.setAttribute('data-gtv-hidden', '1');
                             header.style.setProperty('display', 'none', 'important');
                         }
-                    }, 500);
-                }, 220);
+                    }, 900);
+                }
+
+                setTimeout(function() { submitToVueInput(0); }, 200);
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)
@@ -378,7 +417,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 가로 전체화면 진입 (단일 시네마 전체화면 모드로 충돌 방지)
     private fun enterVideoFullscreen() {
         val js = """
             (function() {
@@ -411,7 +449,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // 전체화면 해제 -> 전체화면 누르기 직전 화면으로 정확히 복귀
     private fun exitAllFullscreen() {
         isCinemaFullscreen = false
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -472,6 +509,11 @@ class MainActivity : AppCompatActivity() {
                 injectPageEnhancer()
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                injectPageEnhancer()
+            }
+
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 injectPageEnhancer()
@@ -515,7 +557,6 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 val url = request?.url?.toString()?.lowercase() ?: return null
-                // 광고 도메인 및 무거운 GIF 광고 배너 다운로드를 네트워크 단계에서 즉시 차단해 로딩 속도 향상
                 if (blockedHosts.any { url.contains(it) } ||
                     (url.contains(".gif") && !url.contains("loading") && !url.contains("spinner"))
                 ) {
@@ -654,7 +695,7 @@ class MainActivity : AppCompatActivity() {
                     if (!el || el === document.body || el === document.documentElement || el.id === 'app') return true;
                     if (el.parentElement && el.parentElement.id === 'app') return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
-                    if (el.querySelector('video, iframe')) return true;
+                    if (el.querySelector('video, iframe, input')) return true;
                     if (el.offsetHeight > 320) return true;
                     if (el.querySelectorAll('img').length >= 2) return true;
                     var txt = el.innerText || '';
@@ -693,19 +734,21 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 숨김 (검색 중 제외)
+                    // 1. 상단 햄버거 + Gold TV 로고 + 검색 아이콘 바 즉시 숨김 (검색 입력창 포함 시 제외)
                     if (!window._gtvSearchMode) {
                         var topBlocks = document.querySelectorAll('header, nav, div');
                         for (var h = 0; h < topBlocks.length; h++) {
                             var hdr = topBlocks[h];
                             if (hdr.getAttribute('data-gtv-hidden') === '1' || isProtectedContainer(hdr)) continue;
                             var hOff = hdr.offsetHeight;
-                            if (hOff >= 32 && hOff <= 90 && hdr.offsetTop <= 90) {
+                            if (hOff >= 30 && hOff <= 110 && hdr.offsetTop <= 110) {
                                 var htmlLower = (hdr.innerHTML || '').toLowerCase();
                                 var textNorm = (hdr.innerText || '').replace(/\s+/g, '').toLowerCase();
-                                if (textNorm === 'goldtv' ||
-                                    (htmlLower.indexOf('gold') !== -1 && hdr.querySelectorAll('svg, img').length >= 1 && textNorm.length <= 15) ||
-                                    (hdr.querySelectorAll('svg').length >= 2 && textNorm.length <= 10)) {
+                                if (textNorm.indexOf('goldtv') !== -1 ||
+                                    textNorm.indexOf('배너문의') !== -1 ||
+                                    textNorm.indexOf('대피소') !== -1 ||
+                                    (htmlLower.indexOf('gold') !== -1 && hdr.querySelectorAll('svg, img').length >= 1) ||
+                                    (hdr.querySelectorAll('svg').length >= 2 && textNorm.length > 0 && textNorm.length <= 15)) {
                                     hdr.setAttribute('data-gtv-site-header', '1');
                                     hideElement(hdr);
                                 }
@@ -776,7 +819,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 4. 하단 사업자정보, 고객센터, SNS 링크, 배너문의/대피소 숨김
+                    // 4. 배너, 하단 사업자정보, 고객센터, SNS 링크, 스포츠분석 숨김
                     var badKeywords = [
                         '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
                         '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
@@ -814,7 +857,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // 영상을 강제 탐색(seek)하지 않고 일시정지 상태일 때만 처음부터 재생
                 function playVideoCleanly() {
                     var videos = document.querySelectorAll('video');
                     for (var v = 0; v < videos.length; v++) {
@@ -825,7 +867,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // 5. 플레이어 감지 및 상세페이지 최신 회차 자동 선택 (좌표 터치/시크 제거로 처음부터 재생)
+                // 5. 플레이어 감지 및 상세페이지 최신 회차 자동 선택
                 function syncPlayerAndAutoPlay() {
                     var hasActivePlayer = false;
                     var videos = document.querySelectorAll('video');
@@ -866,7 +908,6 @@ class MainActivity : AppCompatActivity() {
                         return;
                     }
 
-                    // 상세 페이지 회차 버튼 목록 탐색
                     var allNodes = document.querySelectorAll('button, a, li, div, span');
                     var epItems = [];
                     for (var i = 0; i < allNodes.length; i++) {
@@ -889,7 +930,6 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 회차 버튼이 2개 이상 렌더링된 경우 가장 큰 번호(최신 회차) 선택
                     if (epItems.length >= 2) {
                         var bestEp = epItems[0];
                         for (var c = 1; c < epItems.length; c++) {
@@ -917,7 +957,19 @@ class MainActivity : AppCompatActivity() {
                 cleanDom();
                 syncPlayerAndAutoPlay();
 
-                // 부하 없는 requestAnimationFrame 디바운스 감시 (목록 로딩 속도 유지)
+                // 첫 설치 및 초기 렌더링 직후 늦게 뜨는 배너/헤더 포착용 4초 단기 루프
+                if (!window._gtvBootTimer) {
+                    var bootTicks = 0;
+                    window._gtvBootTimer = setInterval(function() {
+                        cleanDom();
+                        bootTicks++;
+                        if (bootTicks > 65) {
+                            clearInterval(window._gtvBootTimer);
+                            window._gtvBootTimer = null;
+                        }
+                    }, 60);
+                }
+
                 if (!window._goldtvObserver) {
                     var rafPending = false;
                     window._goldtvObserver = new MutationObserver(function() {
