@@ -681,7 +681,7 @@ class MainActivity : AppCompatActivity() {
 
                 function isRootWrapper(el) {
                     if (!el || el === document.body || el === document.documentElement || el.id === 'app') return true;
-                    if (el.classList && el.classList.contains('page')) return true;
+                    if (el.classList && (el.classList.contains('page') || el.classList.contains('el-main'))) return true;
                     if (el.parentElement && el.parentElement.id === 'app') return true;
                     return false;
                 }
@@ -754,6 +754,7 @@ class MainActivity : AppCompatActivity() {
                 function isProtectedContainer(el) {
                     if (isRootWrapper(el)) return true;
                     if (el.getAttribute('data-gtv-cinema-fs') === '1') return true;
+                    if (el.classList && (el.classList.contains('el-row') || el.classList.contains('el-col'))) return true;
                     if (isTopSiteHeader(el) || isSiteCategoryBar(el)) return false;
 
                     // 전환 직후(1.5초 이내)에는 작품 목록 래퍼 보호
@@ -1051,57 +1052,66 @@ class MainActivity : AppCompatActivity() {
                 function cleanDom() {
                     ensureStyle();
 
-                    var headerCandidates = document.querySelectorAll('header, nav, div');
-                    for (var h = 0; h < headerCandidates.length; h++) {
-                        var hdr = headerCandidates[h];
-                        if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
-                        if (isTopSiteHeader(hdr)) {
-                            hideElement(hdr);
-                        }
-                    }
-
-                    var navCandidates = document.querySelectorAll('nav, ul, div');
-                    for (var n = 0; n < navCandidates.length; n++) {
-                        var bar = navCandidates[n];
-                        if (bar.getAttribute('data-gtv-hidden') === '1') continue;
-                        if (isSiteCategoryBar(bar)) {
-                            hideElement(bar);
-                        }
-                    }
-
-                    var badKeywords = [
-                        '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
-                        '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
-                        '배너문의', '대피소', '스포츠분석'
-                    ];
-
-                    var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
-                    for (var i = 0; i < blocks.length; i++) {
-                        var el = blocks[i];
-                        if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
-                        var text = (el.textContent || '').trim();
-                        if (text.length > 0 && text.length < 260) {
-                            // TV 전용: '시청기록'은 부모로 올라가지 않고 해당 항목 자체만 숨김
-                            if (isTvMode() && text === '시청기록' && el.children.length <= 1) {
-                                hideElement(el);
-                                continue;
+                    // TV 모드에서는 헤더/카테고리 바/키워드 부모 탐색 숨김을 끄고 목록이 사라지지 않게 보호
+                    if (!isTvMode()) {
+                        var headerCandidates = document.querySelectorAll('header, nav, div');
+                        for (var h = 0; h < headerCandidates.length; h++) {
+                            var hdr = headerCandidates[h];
+                            if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
+                            if (isTopSiteHeader(hdr)) {
+                                hideElement(hdr);
                             }
-                            for (var k = 0; k < badKeywords.length; k++) {
-                                if (text.indexOf(badKeywords[k]) !== -1) {
-                                    var target = el;
-                                    while (target.parentElement && !isRootWrapper(target.parentElement)) {
-                                        var p = target.parentElement;
-                                        if (!isProtectedContainer(p) &&
-                                            p.querySelectorAll('a').length <= 15 &&
-                                            (p.textContent || '').trim().length < 340) {
-                                            target = p;
-                                        } else {
-                                            break;
+                        }
+
+                        var navCandidates = document.querySelectorAll('nav, ul, div');
+                        for (var n = 0; n < navCandidates.length; n++) {
+                            var bar = navCandidates[n];
+                            if (bar.getAttribute('data-gtv-hidden') === '1') continue;
+                            if (isSiteCategoryBar(bar)) {
+                                hideElement(bar);
+                            }
+                        }
+
+                        var badKeywords = [
+                            '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
+                            '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
+                            '배너문의', '대피소', '스포츠분석'
+                        ];
+
+                        var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
+                        for (var i = 0; i < blocks.length; i++) {
+                            var el = blocks[i];
+                            if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
+                            var text = (el.textContent || '').trim();
+                            if (text.length > 0 && text.length < 260) {
+                                for (var k = 0; k < badKeywords.length; k++) {
+                                    if (text.indexOf(badKeywords[k]) !== -1) {
+                                        var target = el;
+                                        while (target.parentElement && !isRootWrapper(target.parentElement)) {
+                                            var p = target.parentElement;
+                                            if (!isProtectedContainer(p) &&
+                                                p.querySelectorAll('a').length <= 15 &&
+                                                (p.textContent || '').trim().length < 340) {
+                                                target = p;
+                                            } else {
+                                                break;
+                                            }
                                         }
+                                        hideElement(target);
+                                        break;
                                     }
-                                    hideElement(target);
-                                    break;
                                 }
+                            }
+                        }
+                    } else {
+                        // TV 전용: '시청기록' 텍스트 노드 자체만 최소 범위로 숨김 (부모 탐색 없음)
+                        var tvCandidates = document.querySelectorAll('a, button, span, li, div');
+                        for (var t = 0; t < tvCandidates.length; t++) {
+                            var tvEl = tvCandidates[t];
+                            if (tvEl.getAttribute('data-gtv-hidden') === '1' || tvEl.children.length > 1) continue;
+                            var tvText = (tvEl.textContent || '').trim();
+                            if (tvText === '시청기록') {
+                                hideElement(tvEl);
                             }
                         }
                     }
