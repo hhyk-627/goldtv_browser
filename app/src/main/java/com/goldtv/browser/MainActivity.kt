@@ -795,23 +795,9 @@ class MainActivity : AppCompatActivity() {
                     el.style.setProperty('display', 'none', 'important');
                 }
 
-                // [핸드폰·패드 전용] 최신순/인기순 정렬 칩 및 화면 하단 고정 바 정리 (목록/포스터 보호)
+                // [핸드폰·패드 전용] 화면 하단 고정 바 정리 (정렬 버튼은 공통 처리)
                 function applyMobileOnlyCleanup() {
                     if (isPlayerRoute()) return;
-
-                    var allBtnsOrItems = document.querySelectorAll('button, a, li, span, div');
-                    for (var i = 0; i < allBtnsOrItems.length; i++) {
-                        var item = allBtnsOrItems[i];
-                        if (item.getAttribute('data-gtv-hidden') === '1') continue;
-                        if (item.children.length > 2) continue;
-                        var compact = (item.textContent || '').replace(/\s+/g, '');
-                        if (compact === '최신순' || compact === '인기순') {
-                            var chipBox = item.closest('button, a, li, span, div') || item;
-                            if (!hasWorkLinks(chipBox) && !chipBox.querySelector('img, video, iframe')) {
-                                hideElement(chipBox);
-                            }
-                        }
-                    }
 
                     // 화면 최하단에 고정된 사이트 하단 메뉴 바 숨김
                     var fixedOrBottomEls = document.querySelectorAll('footer, nav, div, section');
@@ -830,7 +816,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // [핸드폰·패드·TV 공통] 목록/포스터/제목을 건드리지 않는 범위에서만 필터 영역 숨김
+                // [핸드폰·패드·TV 공통] 기본 필터 상태를 유지하고 필터/정렬 UI만 숨김
+                // 사이트 화면에서 확인된 기본 상태: 장르·국가·언어·연도 전체 + 최신순
+                // 현재 선택값을 임의로 다시 클릭하지 않아 목록 갱신 중복이나 상태 초기화를 방지
                 function applyCommonFilterCleanup() {
                     if (isPlayerRoute() || isSearchRoute()) return;
 
@@ -861,6 +849,24 @@ class MainActivity : AppCompatActivity() {
                             steps++;
                         }
                         hideElement(candidate);
+                    }
+
+                    // 정렬 버튼(최신순/인기순)은 모바일과 TV에서 동일하게 숨김
+                    var sortItems = document.querySelectorAll('button, a, li, span');
+                    for (var q = 0; q < sortItems.length; q++) {
+                        var sortItem = sortItems[q];
+                        if (sortItem.getAttribute('data-gtv-hidden') === '1') continue;
+                        if (sortItem.children.length > 2) continue;
+                        var sortText = (sortItem.textContent || '').replace(/\s+/g, '').trim();
+                        if (sortText !== '최신순' && sortText !== '인기순') continue;
+
+                        var sortTarget = sortItem.closest('button, a, li') || sortItem;
+                        if (sortTarget.closest('[data-gtv-hidden="1"]')) continue;
+                        if (!hasWorkLinks(sortTarget) &&
+                            !sortTarget.querySelector('img, video, iframe') &&
+                            !isProtectedContainer(sortTarget)) {
+                            hideElement(sortTarget);
+                        }
                     }
                 }
 
@@ -1135,70 +1141,65 @@ class MainActivity : AppCompatActivity() {
                     tvActive = isTvMode();
                     ensureStyle();
 
-                    if (!tvActive) {
-                        var headerCandidates = document.querySelectorAll('header, nav, div');
-                        for (var h = 0; h < headerCandidates.length; h++) {
-                            var hdr = headerCandidates[h];
-                            if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
-                            if (isTopSiteHeader(hdr)) {
-                                hideElement(hdr);
-                            }
-                        }
+                    // [휴대폰·TV 공통] 사이트 자체 상단 헤더와 카테고리 메뉴 숨김
+                    var headerCandidates = document.querySelectorAll('header, nav, div');
+                    for (var h = 0; h < headerCandidates.length; h++) {
+                        var hdr = headerCandidates[h];
+                        if (hdr.getAttribute('data-gtv-hidden') === '1') continue;
+                        if (isTopSiteHeader(hdr)) hideElement(hdr);
+                    }
 
-                        var navCandidates = document.querySelectorAll('nav, ul, div');
-                        for (var n = 0; n < navCandidates.length; n++) {
-                            var bar = navCandidates[n];
-                            if (bar.getAttribute('data-gtv-hidden') === '1') continue;
-                            if (isSiteCategoryBar(bar)) {
-                                hideElement(bar);
-                            }
-                        }
+                    var navCandidates = document.querySelectorAll('nav, ul, div');
+                    for (var n = 0; n < navCandidates.length; n++) {
+                        var bar = navCandidates[n];
+                        if (bar.getAttribute('data-gtv-hidden') === '1') continue;
+                        if (isSiteCategoryBar(bar)) hideElement(bar);
+                    }
 
-                        var badKeywords = [
-                            '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
-                            '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
-                            '배너문의', '대피소', '스포츠분석'
-                        ];
-
-                        var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
-                        for (var i = 0; i < blocks.length; i++) {
-                            var el = blocks[i];
-                            if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
-                            var text = (el.textContent || '').trim();
-                            if (text.length > 0 && text.length < 260) {
-                                for (var k = 0; k < badKeywords.length; k++) {
-                                    if (text.indexOf(badKeywords[k]) !== -1) {
-                                        var target = el;
-                                        while (target.parentElement && !isRootWrapper(target.parentElement)) {
-                                            var p = target.parentElement;
-                                            if (!isProtectedContainer(p) &&
-                                                p.querySelectorAll('a').length <= 15 &&
-                                                (p.textContent || '').trim().length < 340) {
-                                                target = p;
-                                            } else {
-                                                break;
-                                            }
+                    // [휴대폰·TV 공통] 사업자 정보와 고객센터/홍보 문구 숨김
+                    var badKeywords = [
+                        '대표이사', '사업자정보확인', '사업자등록번호', '통신판매신고번호',
+                        '상암산로', '고객센터', '1:1 게시판', 'All right reserved',
+                        '배너문의', '대피소', '스포츠분석'
+                    ];
+                    var blocks = document.querySelectorAll('footer, section, nav, ul, div, p, a, span');
+                    for (var i = 0; i < blocks.length; i++) {
+                        var el = blocks[i];
+                        if (el.getAttribute('data-gtv-hidden') === '1' || isRootWrapper(el)) continue;
+                        var text = (el.textContent || '').trim();
+                        if (text.length > 0 && text.length < 260) {
+                            for (var k = 0; k < badKeywords.length; k++) {
+                                if (text.indexOf(badKeywords[k]) !== -1) {
+                                    var target = el;
+                                    while (target.parentElement && !isRootWrapper(target.parentElement)) {
+                                        var parent = target.parentElement;
+                                        if (!isProtectedContainer(parent) &&
+                                            parent.querySelectorAll('a').length <= 15 &&
+                                            (parent.textContent || '').trim().length < 340) {
+                                            target = parent;
+                                        } else {
+                                            break;
                                         }
-                                        hideElement(target);
-                                        break;
                                     }
+                                    hideElement(target);
+                                    break;
                                 }
                             }
                         }
+                    }
 
-                        applyMobileOnlyCleanup();
-                    } else {
+                    // 하단 고정 메뉴도 휴대폰과 TV에서 공통 정리
+                    applyMobileOnlyCleanup();
+
+                    if (tvActive) {
                         var tvCandidates = document.querySelectorAll('a, button, span, li, div');
                         for (var t = 0; t < tvCandidates.length; t++) {
                             var tvEl = tvCandidates[t];
                             if (tvEl.getAttribute('data-gtv-hidden') === '1' || tvEl.children.length > 1) continue;
                             var tvText = (tvEl.textContent || '').trim();
-                            if (tvText === '시청기록') {
-                                hideElement(tvEl);
-                            }
+                            if (tvText === '시청기록') hideElement(tvEl);
                         }
                     }
-
                     var links = document.querySelectorAll('a[href^="http"]');
                     for (var j = 0; j < links.length; j++) {
                         var href = links[j].href || '';
